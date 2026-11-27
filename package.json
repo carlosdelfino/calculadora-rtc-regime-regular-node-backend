@@ -1,0 +1,23 @@
+{
+  "name": "calculadora-rtc-regime-regular-node-backend",
+  "version": "0.1.0",
+  "description": "API da Calculadora RTC (Reforma Tributária do Consumo) — Regime Regular. Port Node.js do projeto Java da Receita Federal.",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test"
+  },
+  "keywords": [
+    "rtc",
+    "reforma-tributaria",
+    "receita-federal",
+    "calculadora",
+    "regime-regular",
+    "api"
+  ],
+  "author": "Carlos Delfino <consultoria@carlosdelfino.eti.br>",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  }
+}

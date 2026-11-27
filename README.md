@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 ![Language: Portuguese](https://img.shields.io/badge/Language-Portuguese-brightgreen.svg)
 ![Status](https://img.shields.io/badge/Status-Ongoing-yellow)
-![Node](https://img.shields.io/badge/Node.js-%3E%3D18-brightgreen)
+![Node](https://img.shields.io/badge/Node.js-22-brightgreen)
 
 # Backend — Calculadora RTC, Regime Regular (Node.js)
 
@@ -12,6 +12,10 @@ implementada em Node.js. Este repositório é um **submódulo** do monorepo
 [calculadora-rtc-regime-regular-node](https://github.com/carlosdelfino/calculadora-rtc-regime-regular-node)
 e um **port** do projeto original em Java:
 [ReceitaFederal/calculadora-rtc-regime-regular](https://github.com/ReceitaFederal/calculadora-rtc-regime-regular).
+
+## Requisitos
+
+- Node.js 22 (ver `.nvmrc` — com nvm: `nvm use`)
 
 ## Escopo
 
