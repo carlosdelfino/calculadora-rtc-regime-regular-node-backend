@@ -11,15 +11,16 @@ import { calculationKinds } from '../domain/base-calculo.js';
  * Gera a especificação a partir dos metadados do serviço.
  * Mantém os DTOs publicados alinhados aos campos validados no domínio.
  * @param {import('../domain/base-calculo.js').BaseCalculoService} service Serviço da Factory.
+ * @param {import('../domain/base-unificada.js').BaseUnificadaService} unifiedService Serviço unificado da Factory.
  * @returns {object} Documento OpenAPI 3.1 serializável.
  */
-export function createOpenApi(service) {
+export function createOpenApi(service, unifiedService) {
   const decimal = { oneOf: [{ type: 'string', pattern: '^\\d{1,18}(\\.\\d{1,12})?$', example: '105.00' }, { type: 'number', minimum: 0 }], description: 'Reais. Prefira string para preservar precisão; até 18 inteiros e 12 decimais. Omitido equivale a zero.' };
   const error = { type: 'object', required: ['error', 'nest_step'], properties: { error: { type: 'object', required: ['code', 'message', 'details'], properties: { code: { type: 'string' }, message: { type: 'string' }, details: { type: 'array', items: { type: 'object', properties: { field: { type: 'string' } } } } } }, nest_step: { type: 'string' } } };
   const json = schema => ({ 'application/json': { schema } });
   return {
-    openapi: '3.1.0', info: { title: 'RTC — Bases de cálculo (migração parcial)', version: '0.2.0', description: 'Homologação. Port de BaseCalculoService.java, não calcula tributos finais. Acesso público: sem autenticação, nível de agente público, utilizável por humanos. Valores retornados como strings decimais exatas; contrato não é substituto integral do Java.' },
-    paths: Object.fromEntries(calculationKinds.map(kind => {
+    openapi: '3.1.0', info: { title: 'RTC — Bases de cálculo (migração parcial)', version: '0.3.0', description: 'Homologação. Port de BaseCalculoService.java e BaseCalculoUnificadaService.java, não calcula tributos finais. Acesso público: sem autenticação, nível de agente público, utilizável por humanos. Valores retornados como strings decimais exatas; contrato não é substituto integral do Java.' },
+    paths: { ...Object.fromEntries(calculationKinds.map(kind => {
       const definition = service.describe(kind);
       return [`/calculadora/base-calculo/${kind}`, { post: {
         summary: `Base de cálculo: ${kind}`, security: [], 'x-agent-level': 'public', 'x-human-usable': true,
@@ -28,6 +29,24 @@ export function createOpenApi(service) {
         responses: { '200': { description: 'Base calculada sem arredondamento intermediário.', content: json({ type: 'object', required: ['baseCalculo', 'nest_step'], properties: { baseCalculo: { type: 'string', example: '105.00' }, nest_step: { type: 'string' } } }) }, ...Object.fromEntries([400, 404, 405, 413, 415, 422, 500].map(status => [status, { description: 'Erro seguro; corrija conforme code, details e nest_step.', content: json(error) }])) },
       } }];
     })),
+      '/calculadora/base-calculo/base-calculo-unificada': { post: {
+        summary: 'Bases unificadas RG, IS e SN para NF-e/NFC-e', security: [], 'x-agent-level': 'public', 'x-human-usable': true,
+        description: 'Port de BaseCalculoUnificadaService e ElementoBaseCalculo. Componentes flat não negativos; nulo/omitido equivale a zero. Campos inaplicáveis geram avisos por vigência, natureza ou modelo, nessa prioridade. Catálogo Java limitado a 2026–2033: fora dele as bases são zero e componentes não zero geram avisos. Bases negativas são permitidas. Publicação em duas casas HALF_EVEN, uma vez por base. Ordem dos avisos segue o catálogo no Node, não o Set Java.',
+        requestBody: { required: true, content: json({ type: 'object', additionalProperties: false, required: ['anoFatoGerador', 'tipoDocumento', 'natureza'], properties: {
+          anoFatoGerador: { type: 'integer', minimum: 1, maximum: 9999 },
+          tipoDocumento: { type: 'integer', enum: [55, 65] },
+          natureza: { type: 'string', examples: ['BEM', 'SERVICO', 'serviço'], description: 'BEM ou SERVICO; aceita minúsculas e normalização de acentos.' },
+          ...Object.fromEntries(unifiedService.describe().campos.map(field => [field, { anyOf: [decimal, { type: 'null' }] }])),
+        } }), description: 'Mesmo domínio decimal dos endpoints anteriores; utilize strings para precisão integral.' },
+        responses: {
+          '200': { description: 'Bases publicadas e avisos; negativo não é erro de transporte neste endpoint.', content: json({ type: 'object', required: ['baseRG', 'baseIS', 'baseSN', 'avisos', 'nest_step'], properties: {
+            ...Object.fromEntries(['baseRG', 'baseIS', 'baseSN'].map(field => [field, { type: 'string', pattern: '^-?\\d+\\.\\d{2}$', example: '850.00' }])),
+            avisos: { type: 'array', items: { type: 'string' } }, nest_step: { type: 'string' },
+          } }) },
+          ...Object.fromEntries([400, 405, 413, 415, 422, 500].map(status => [status, { description: 'Erro seguro de entrada ou transporte.', content: json(error) }])),
+        },
+      } },
+    },
   };
 }
 

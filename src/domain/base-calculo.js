@@ -5,6 +5,10 @@
  * Email: consultoria@carlosdelfino.eti.br
  * WhatsApp: +55 (85) 98520-5490
  */
+import { ValidationError } from './validation-error.js';
+import { FiscalDecimal } from './fiscal-decimal.js';
+export { ValidationError } from './validation-error.js';
+
 const commonAdd = ['valorBem', 'ajusteAcrescimos', 'juros', 'multas', 'encargos', 'outrosTributos', 'demaisImportancias'];
 const commonSubtract = ['cosip', 'ipi', 'descontoIncondicional', 'icms', 'iss'];
 const pisCofins = ['pis', 'pisImportacao', 'cofins', 'cofinsImportacao'];
@@ -12,32 +16,6 @@ const strategies = {
   'cbs-ibs-mercadorias': { inicio: 2026, soma: [...commonAdd, 'frete', 'impostoSeletivo'], subtrai: [...commonSubtract, ...pisCofins] },
   'is-mercadorias': { inicio: 2027, soma: [...commonAdd, 'freteCobrado'], subtrai: [...commonSubtract, 'bonificacao', 'devolucaoVendas'] },
 };
-const scale = 10n ** 12n;
-
-export class ValidationError extends Error {
-  constructor(message, details = [], status = 422, code = 'INVALID_INPUT') {
-    super(message);
-    this.details = details;
-    this.status = status;
-    this.code = code;
-  }
-}
-
-function parseDecimal(value, field) {
-  if (!['string', 'number'].includes(typeof value) || !/^\d{1,18}(\.\d{1,12})?$/.test(String(value))) {
-    throw new ValidationError('Valor deve ser decimal não negativo com até 18 dígitos inteiros e 12 decimais.', [{ field }]);
-  }
-  if (typeof value === 'number' && (!Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER)) {
-    throw new ValidationError('Envie valores de alta precisão como string decimal.', [{ field }]);
-  }
-  const [integer, fraction = ''] = String(value).split('.');
-  return BigInt(integer) * scale + BigInt(fraction.padEnd(12, '0'));
-}
-
-function formatDecimal(value) {
-  const fraction = (value % scale).toString().padStart(12, '0').replace(/0+$/, '').padEnd(2, '0');
-  return `${value / scale}.${fraction}`;
-}
 
 /**
  * Serviço de domínio que seleciona a estratégia de base por tipo de mercadoria.
@@ -75,7 +53,7 @@ export class BaseCalculoService {
     if (!Number.isInteger(year) || year < definition.inicio || year > 9999) {
       throw new ValidationError(`O ano do fato gerador deve estar entre ${definition.inicio} e 9999.`, [{ field: 'anoFatoGerador' }]);
     }
-    const values = Object.fromEntries(definition.campos.map(field => [field, parseDecimal(input[field] === undefined ? '0' : input[field], field)]));
+    const values = Object.fromEntries(definition.campos.map(field => [field, FiscalDecimal.parse(input[field] === undefined ? '0' : input[field], field)]));
     const expired = [
       ...(year >= 2033 ? ['icms', 'iss'] : []),
       ...(year >= 2027 && kind === 'cbs-ibs-mercadorias' ? pisCofins : []),
@@ -85,7 +63,7 @@ export class BaseCalculoService {
     const sum = fields => fields.reduce((total, field) => total + values[field], 0n);
     const result = sum(strategy.soma) - sum(strategy.subtrai);
     if (result < 0n) throw new ValidationError('Base de cálculo não pode ser negativa.');
-    return { baseCalculo: formatDecimal(result) };
+    return { baseCalculo: FiscalDecimal.format(result) };
   }
 }
 

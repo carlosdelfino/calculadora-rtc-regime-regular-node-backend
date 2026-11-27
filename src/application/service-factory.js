@@ -6,6 +6,7 @@
  * WhatsApp: +55 (85) 98520-5490
  */
 import { BaseCalculoService } from '../domain/base-calculo.js';
+import { BaseUnificadaService } from '../domain/base-unificada.js';
 
 /**
  * Factory sem estado para a composição de serviços substituíveis.
@@ -19,5 +20,14 @@ export class ServiceFactory {
    */
   static createBaseCalculo() {
     return new BaseCalculoService();
+  }
+
+  /**
+   * Constrói o serviço de bases unificadas NF-e/NFC-e.
+   * Isola sua política de contexto dos endpoints de mercadorias existentes.
+   * @returns {BaseUnificadaService} Serviço determinístico sem recursos externos.
+   */
+  static createBaseUnificada() {
+    return new BaseUnificadaService();
   }
 }

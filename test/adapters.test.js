@@ -28,6 +28,19 @@ test('RTC-008 mesmos resultados nas entradas Worker e Vercel', async () => {
   assert.equal(await response.text(), '<html>SPA</html>');
 });
 
+test('RTC-008 RTC-012 base unificada conserva contrato e rejeições em Worker/Vercel', async () => {
+  for (const adapter of [worker, vercel]) {
+    const send = body => adapter.fetch(new Request('http://localhost/calculadora/base-calculo/base-calculo-unificada', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), {});
+    const response = await send({ anoFatoGerador: 2026, tipoDocumento: 65, natureza: 'bem', vProd: '1.015', vII: '50' });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.baseRG, '1.02');
+    assert.equal(body.avisos.length, 1);
+    assert.ok(body.nest_step);
+    assert.equal((await send({ anoFatoGerador: 2026, tipoDocumento: 57, natureza: 'bem' })).status, 422);
+  }
+});
+
 test('RTC-007 assets restringem caminhos, symlinks e fallback ao HTML', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'rtc-assets-'));
   t.after(() => rm(directory, { recursive: true, force: true }));

@@ -34,14 +34,15 @@ para contêineres use `HOST=0.0.0.0`. O backend não exige dependências de prod
 O build do frontend grava diretamente em `backend/public/`, ignorado no Git.
 Não armazene dados privados nessa pasta. Sem build, a API funciona e a página retorna 404.
 
-## Primeira fatia portada
+## Funcionalidades portadas
 
 - `POST /calculadora/base-calculo/cbs-ibs-mercadorias`
 - `POST /calculadora/base-calculo/is-mercadorias`
 - `GET /health`, `/openapi.json`, `/swagger` e `/redoc`
 
 Os cálculos reproduzem as somas, deduções e vigências de
-`BaseCalculoService.java`. Ainda não incluem base unificada, NFS-e, apuração
+`BaseCalculoService.java`. O segundo pacote adiciona a base unificada NF-e/NFC-e,
+conforme abaixo. Ainda não incluem NFS-e, apuração
 final de IBS/CBS/IS, tabelas fiscais, XML, pedágio ou dados abertos.
 Os testes reutilizam vetores dos testes de integração Java; a suíte Java não foi executada nesta entrega.
 
@@ -58,12 +59,42 @@ Resposta:
 ```
 
 Valores monetários são strings decimais exatas (até 18 inteiros e 12 decimais).
-Omissão equivale a zero; nulo, negativo, notação exponencial, campos desconhecidos
+Nos dois endpoints de mercadorias, omissão equivale a zero; nulo, negativo, notação exponencial, campos desconhecidos
 e resultado negativo são rejeitados. Números JSON simples também são aceitos,
 mas strings são necessárias para evitar perda de precisão no cliente.
 Esta versão difere do contrato Java: retorna string monetária, usa HTTP 422
 para validação de domínio e inclui `nest_step`, conforme a regra local da API.
 Erros possuem `error.code`, `error.message` e `error.details`, sem stack.
+
+## Segundo pacote: base unificada NF-e/NFC-e
+
+`POST /calculadora/base-calculo/base-calculo-unificada` retorna `baseRG`, `baseIS`,
+`baseSN`, `avisos` e `nest_step`, conforme `BaseCalculoUnificadaService.java` e
+`ElementoBaseCalculo.java`. Exemplo flat:
+
+```json
+{"anoFatoGerador":2026,"tipoDocumento":55,"natureza":"BEM","vProd":"1000","vFrete":"50","vSeg":"20","vDesc":"40","vICMS":"180"}
+```
+
+As bases são `850.00`, `850.00` e `1030.00`, respectivamente, sem avisos.
+Modelos aceitos: 55 e 65. Natureza aceita BEM/SERVICO e normaliza caixa e acentos.
+O ano deve ser inteiro de 1 a 9999 (limite operacional Node). O catálogo Java
+possui vigência apenas entre 2026 e 2033: fora disso as bases são zero e campos
+não zero geram avisos. Não extrapolamos regras fiscais além do catálogo.
+
+Diferenças intencionais entre endpoints: o **unificado** trata nulos como zero,
+ignora componentes não aplicáveis com aviso e permite resultado negativo;
+os anteriores continuam rejeitando nulos, campos fora de vigência e base negativa.
+Todo componente deve ser não negativo, mesmo que seria ignorado no contexto.
+A publicação unificada usa duas casas **HALF_EVEN**, uma única vez após somas exatas.
+A ordem dos avisos é estável no Node e segue o catálogo, não a iteração do Set Java.
+
+O módulo `src/domain/fiscal-decimal.js` centraliza parsing e publicação, mantendo
+inalterada a saída exata dos endpoints anteriores. Não há novas dependências.
+O contrato aceita até 18 inteiros e 12 decimais, diferente da precisão arbitrária
+interna do BigDecimal Java; valores de maior precisão não são truncados: são rejeitados.
+Avisos são registrados apenas por quantidade e tipo de cálculo, nunca com valores.
+NFS-e, apuração final e validação nativa nos provedores continuam fora desta fatia.
 
 ## Arquitetura e portabilidade
 

@@ -41,11 +41,11 @@ async function readJson(request) {
 /**
  * Compõe a aplicação HTTP com colaboradores substituíveis.
  * Não inicia servidor nem mantém dados de usuário entre requisições.
- * @param {object} [options] Serviço, logger estruturado e adaptador opcional de assets.
+ * @param {object} [options] Serviços de mercadorias e unificado, logger estruturado e adaptador opcional de assets.
  * @returns {{fetch: function(Request): Promise<Response>}} Aplicação Fetch portável.
  */
-export function createApplication({ service = ServiceFactory.createBaseCalculo(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
-  const schema = createOpenApi(service);
+export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
+  const schema = createOpenApi(service, unifiedService);
   return {
     async fetch(request) {
       const requestId = crypto.randomUUID();
@@ -58,9 +58,12 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
       try {
         const prefix = '/calculadora/base-calculo/';
         const kind = path.startsWith(prefix) ? path.slice(prefix.length) : '';
-        if (calculationKinds.includes(kind)) {
+        if (calculationKinds.includes(kind) || kind === 'base-calculo-unificada') {
           if (request.method !== 'POST') throw new ValidationError('Use POST neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
-          response = json({ ...service.calculate(kind, await readJson(request)), nest_step: 'Consulte as regras fiscais antes de utilizar a base; apuração de tributos ainda não portada.' });
+          const input = await readJson(request);
+          const result = kind === 'base-calculo-unificada' ? unifiedService.calculate(input) : service.calculate(kind, input);
+          if (result.avisos?.length) log('warn', 'calculation.warnings', { kind, count: result.avisos.length });
+          response = json({ ...result, nest_step: result.avisos?.length ? 'Revise os avisos de campos ignorados antes de utilizar as bases; isto não é apuração final dos tributos.' : 'Consulte as regras fiscais antes de utilizar a base; apuração de tributos ainda não portada.' });
         } else if (['/openapi.json', '/swagger', '/redoc', '/health'].includes(path)) {
           if (!['GET', 'HEAD'].includes(request.method)) throw new ValidationError('Use GET ou HEAD.', [], 405, 'METHOD_NOT_ALLOWED');
           if (path === '/openapi.json') response = json(schema);
