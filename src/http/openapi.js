@@ -1,0 +1,45 @@
+/**
+ * Publica o contrato e as interfaces de consulta da API.
+ * Deriva os campos das estratégias para evitar divergência com a validação.
+ * Author: Carlos Delfino
+ * Email: consultoria@carlosdelfino.eti.br
+ * WhatsApp: +55 (85) 98520-5490
+ */
+import { calculationKinds } from '../domain/base-calculo.js';
+
+/**
+ * Gera a especificação a partir dos metadados do serviço.
+ * Mantém os DTOs publicados alinhados aos campos validados no domínio.
+ * @param {import('../domain/base-calculo.js').BaseCalculoService} service Serviço da Factory.
+ * @returns {object} Documento OpenAPI 3.1 serializável.
+ */
+export function createOpenApi(service) {
+  const decimal = { oneOf: [{ type: 'string', pattern: '^\\d{1,18}(\\.\\d{1,12})?$', example: '105.00' }, { type: 'number', minimum: 0 }], description: 'Reais. Prefira string para preservar precisão; até 18 inteiros e 12 decimais. Omitido equivale a zero.' };
+  const error = { type: 'object', required: ['error', 'nest_step'], properties: { error: { type: 'object', required: ['code', 'message', 'details'], properties: { code: { type: 'string' }, message: { type: 'string' }, details: { type: 'array', items: { type: 'object', properties: { field: { type: 'string' } } } } } }, nest_step: { type: 'string' } } };
+  const json = schema => ({ 'application/json': { schema } });
+  return {
+    openapi: '3.1.0', info: { title: 'RTC — Bases de cálculo (migração parcial)', version: '0.2.0', description: 'Homologação. Port de BaseCalculoService.java, não calcula tributos finais. Acesso público: sem autenticação, nível de agente público, utilizável por humanos. Valores retornados como strings decimais exatas; contrato não é substituto integral do Java.' },
+    paths: Object.fromEntries(calculationKinds.map(kind => {
+      const definition = service.describe(kind);
+      return [`/calculadora/base-calculo/${kind}`, { post: {
+        summary: `Base de cálculo: ${kind}`, security: [], 'x-agent-level': 'public', 'x-human-usable': true,
+        description: `Ano mínimo ${definition.inicio}. PIS/COFINS não podem ser informados a partir de 2027; ICMS/ISS a partir de 2033. Componentes não negativos e resultado não negativo.`,
+        requestBody: { required: true, content: json({ type: 'object', additionalProperties: false, required: ['anoFatoGerador'], properties: { anoFatoGerador: { type: 'integer', minimum: definition.inicio, maximum: 9999 }, ...Object.fromEntries(definition.campos.map(field => [field, decimal])) } }) },
+        responses: { '200': { description: 'Base calculada sem arredondamento intermediário.', content: json({ type: 'object', required: ['baseCalculo', 'nest_step'], properties: { baseCalculo: { type: 'string', example: '105.00' }, nest_step: { type: 'string' } } }) }, ...Object.fromEntries([400, 404, 405, 413, 415, 422, 500].map(status => [status, { description: 'Erro seguro; corrija conforme code, details e nest_step.', content: json(error) }])) },
+      } }];
+    })),
+  };
+}
+
+/**
+ * Produz o HTML de consulta do contrato público.
+ * Usa versões fixas de componentes visuais; o contrato continua servido localmente.
+ * @param {boolean} [redoc=false] Seleciona ReDoc em vez de Swagger UI.
+ * @returns {string} Página HTML sem dados de usuário.
+ */
+export function documentationPage(redoc = false) {
+  const content = redoc
+    ? '<redoc spec-url="/openapi.json"></redoc><script src="https://cdn.jsdelivr.net/npm/redoc@2.5.0/bundles/redoc.standalone.js"></script>'
+    : '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.27.1/swagger-ui.css"><div id="swagger-ui"></div><script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.27.1/swagger-ui-bundle.js"></script><script>SwaggerUIBundle({url:"/openapi.json",dom_id:"#swagger-ui"})</script>';
+  return `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RTC — API</title><body>${content}</body></html>`;
+}

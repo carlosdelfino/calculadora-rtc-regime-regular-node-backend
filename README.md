@@ -17,12 +17,101 @@ e um **port** do projeto original em Java:
 
 - Node.js 22 (ver `.nvmrc` — com nvm: `nvm use`)
 
+## Executar e verificar
+
+Com Node 22 ativo, execute a partir da raiz do monorepo:
+
+```bash
+npm --prefix backend ci
+npm --prefix frontend ci
+npm run build
+npm test
+npm start
+```
+
+Abra `http://127.0.0.1:3000`. `HOST` e `PORT` configuram o servidor local;
+para contêineres use `HOST=0.0.0.0`. O backend não exige dependências de produção.
+O build do frontend grava diretamente em `backend/public/`, ignorado no Git.
+Não armazene dados privados nessa pasta. Sem build, a API funciona e a página retorna 404.
+
+## Primeira fatia portada
+
+- `POST /calculadora/base-calculo/cbs-ibs-mercadorias`
+- `POST /calculadora/base-calculo/is-mercadorias`
+- `GET /health`, `/openapi.json`, `/swagger` e `/redoc`
+
+Os cálculos reproduzem as somas, deduções e vigências de
+`BaseCalculoService.java`. Ainda não incluem base unificada, NFS-e, apuração
+final de IBS/CBS/IS, tabelas fiscais, XML, pedágio ou dados abertos.
+Os testes reutilizam vetores dos testes de integração Java; a suíte Java não foi executada nesta entrega.
+
+Exemplo de entrada CBS/IBS:
+
+```json
+{"anoFatoGerador":2026,"valorBem":"105.00","frete":"5.00"}
+```
+
+Resposta:
+
+```json
+{"baseCalculo":"110.00","nest_step":"Consulte as regras fiscais antes de utilizar a base; apuração de tributos ainda não portada."}
+```
+
+Valores monetários são strings decimais exatas (até 18 inteiros e 12 decimais).
+Omissão equivale a zero; nulo, negativo, notação exponencial, campos desconhecidos
+e resultado negativo são rejeitados. Números JSON simples também são aceitos,
+mas strings são necessárias para evitar perda de precisão no cliente.
+Esta versão difere do contrato Java: retorna string monetária, usa HTTP 422
+para validação de domínio e inclui `nest_step`, conforme a regra local da API.
+Erros possuem `error.code`, `error.message` e `error.details`, sem stack.
+
+## Arquitetura e portabilidade
+
+- `src/domain/`: regras determinísticas e estratégias por tipo de cálculo;
+  aritmética inteira escalada com BigInt, sem ponto flutuante nas operações.
+- `src/application/service-factory.js`: composição dos serviços via Factory.
+- `src/http/`: contrato Fetch (`Request` → `Response`), validação de transporte,
+  logs e OpenAPI gerado das mesmas definições dos serviços.
+- `src/adapters/node.js`: HTTP Node e arquivos estáticos com verificação de caminho,
+  bloqueio de arquivos ocultos e fallback SPA somente para navegação HTML.
+- `api/index.js`: entrada Fetch para Vercel; configure as rotas `/calculadora/*`,
+  `/health`, `/openapi.json`, `/swagger` e `/redoc` para essa função e sirva
+  `public/` como saída estática. Habilite fallback SPA sem interceptar API.
+- `src/adapters/worker.js`: entrada Cloudflare Workers com binding `ASSETS`
+  apontando para `public/`. Configure o roteamento para que a API passe pelo Worker
+  antes do fallback SPA dos assets. Use data de compatibilidade atual e habilite
+  logs e traces no projeto Cloudflare ao provisioná-lo.
+
+Os adaptadores Vercel/Workers foram exercitados em testes de contrato locais,
+mas ainda não foram validados nos runtimes dos provedores nem publicados.
+A configuração de hospedagem fica como etapa seguinte; não foi feito deploy.
+Não há banco, persistência de cálculos, chamadas externas ou estado de usuário.
+Novos serviços devem ser compostos pela Factory e não importar APIs do provedor.
+
+## Segurança e operação
+
+Rotas de cálculo são públicas, sem autenticação, nível de agente **público**,
+e utilizáveis por humanos. Não há rotas privadas nem login nesta fatia.
+Antes de exposição pública, configure HTTPS e proteção contra abuso no provedor.
+Corpos JSON têm limite de 64 KiB. Logs JSON incluem request ID, início, conclusão,
+status, código seguro de falha e duração, sem valores fiscais ou payloads.
+O ID também é retornado no header `x-request-id`.
+Swagger/ReDoc carregam seus componentes visuais de CDN com versões fixas;
+`/openapi.json` e os cálculos não dependem dessa CDN.
+
+```bash
+npm --prefix backend run test:coverage
+npm --prefix backend run build
+```
+
+Consulte `../REQUIREMENTS.md` para critérios de aceitação e limites.
+
 ## Escopo
 
 - Exposição da lógica de cálculo do **Regime Regular** de IBS e CBS
   (LC 214/2025) via API HTTP;
 - Validação de entrada, mensagens de erro seguras com código e detalhes
-  (sem stack traces) e campo `next_step` nas respostas;
+  (sem stack traces) e campo `nest_step` nas respostas;
 - Documentação de API (OpenAPI/Swagger/Redoc) atualizada a cada ajuste;
 - Logs estruturados para depuração e auditoria.
 

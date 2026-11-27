@@ -3,9 +3,13 @@
   "version": "0.1.0",
   "description": "API da Calculadora RTC (Reforma Tributária do Consumo) — Regime Regular. Port Node.js do projeto Java da Receita Federal.",
   "main": "src/index.js",
+  "type": "module",
   "scripts": {
     "start": "node src/index.js",
-    "test": "node --test"
+    "test": "node --test",
+    "test:coverage": "node --experimental-test-coverage --test",
+    "build": "node --check src/index.js && node --check src/http/application.js",
+    "build:install": "npm ci && npm run build"
   },
   "keywords": [
     "rtc",
