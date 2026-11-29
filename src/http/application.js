@@ -44,8 +44,8 @@ async function readJson(request) {
  * @param {object} [options] Serviços de mercadorias, unificado e NFS-e, logger estruturado e adaptador opcional de assets.
  * @returns {{fetch: function(Request): Promise<Response>}} Aplicação Fetch portável.
  */
-export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), nfseService = ServiceFactory.createBaseNfse(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
-  const schema = createOpenApi(service, unifiedService, nfseService);
+export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), nfseService = ServiceFactory.createBaseNfse(), pedagioService = ServiceFactory.createPedagio(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
+  const schema = createOpenApi(service, unifiedService, nfseService, pedagioService);
   return {
     async fetch(request) {
       const requestId = crypto.randomUUID();
@@ -67,6 +67,14 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
           if (result.erros?.length) log('warn', 'calculation.business-errors', { kind, count: result.erros.length });
           const orientacao = result.erros?.length ? 'Revise os erros de negócio retornados antes de utilizar as bases; isto não é apuração final dos tributos.' : result.avisos?.length ? 'Revise os avisos de campos ignorados antes de utilizar as bases; isto não é apuração final dos tributos.' : 'Consulte as regras fiscais antes de utilizar a base; apuração de tributos ainda não portada.';
           response = json({ ...result, nest_step: orientacao });
+        } else if (path === '/calculadora/pedagio') {
+          if (request.method !== 'POST') throw new ValidationError('Use POST neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
+          const result = pedagioService.calculate(await readJson(request));
+          const { warningDadosSimulados, ...body } = result;
+          const headers = warningDadosSimulados ? { 'x-warning-dados-simulados': String(warningDadosSimulados) } : undefined;
+          response = json({ ...body, nest_step: 'Rateio informativo por trecho; consulte as regras fiscais e o catálogo de alíquotas vigentes antes de utilizar os valores.' });
+          if (headers) for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
+          if (warningDadosSimulados) log('warn', 'calculation.simulated-data', { kind: 'pedagio', warning: warningDadosSimulados });
         } else if (['/openapi.json', '/swagger', '/redoc', '/health'].includes(path)) {
           if (!['GET', 'HEAD'].includes(request.method)) throw new ValidationError('Use GET ou HEAD.', [], 405, 'METHOD_NOT_ALLOWED');
           if (path === '/openapi.json') response = json(schema);

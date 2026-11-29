@@ -41,12 +41,13 @@ Não armazene dados privados nessa pasta. Sem build, a API funciona e a página 
 - `POST /calculadora/base-calculo/is-mercadorias`
 - `POST /calculadora/base-calculo/base-calculo-unificada`
 - `POST /calculadora/base-calculo/base-calculo-unificada-nfse`
+- `POST /calculadora/pedagio`
 - `GET /health`, `/openapi.json`, `/swagger` e `/redoc`
 
 Os cálculos reproduzem as somas, deduções e vigências de
 `BaseCalculoService.java`. O segundo pacote adiciona a base unificada NF-e/NFC-e
 e o terceiro adiciona a base unificada NFS-e, conforme abaixo. Ainda não incluem
-apuração final de IBS/CBS/IS, tabelas fiscais, XML, pedágio ou dados abertos.
+apuração final de IBS/CBS/IS, XML ou dados abertos completos.
 Os testes reutilizam vetores dos testes de integração Java; a suíte Java não foi executada nesta entrega.
 
 Exemplo de entrada CBS/IBS:
@@ -128,6 +129,39 @@ Diferenças de contrato desta operação, preservadas do Java:
 A vigência aplicada segue os testes Java: PIS/COFINS somente em 2026 e ISSQN até
 2032; não extrapolamos regras além do catálogo. Logs registram apenas quantidade
 e tipo (`calculation.business-errors`, `calculation.warnings`), nunca valores.
+
+## Quarto pacote: pedágio por trechos
+
+`POST /calculadora/pedagio` rateia CBS, IBS estadual e IBS municipal pelos
+trechos geográficos, conforme `PedagioService.java` e
+`ArredondamentoUtils.ratearValorFiscal`. Exemplo (vetor oficial Java):
+
+```json
+{"dataHoraEmissao":"2026-06-03T03:00:00-03:00","ufMunicipioOrigem":"AC","codigoMunicipioOrigem":1200013,"cst":"000","cClassTrib":"000002","baseCalculo":200,"trechos":[{"numero":1,"uf":"AC","municipio":1200013,"extensao":10},{"numero":2,"uf":"AC","municipio":1200054,"extensao":20},{"numero":3,"uf":"AL","municipio":2700102,"extensao":30},{"numero":4,"uf":"AL","municipio":2700201,"extensao":40}]}
+```
+
+Retorna quatro trechos com `cbs`, `ibsEstadual` e `ibsMunicipal` (alíquota,
+alíquota efetiva em 4 casas e `tributoCalculado`) e o `total` por tributo
+(`baseCalculo`, `valorApurado`, `valorDevido`, `valorTributo`).
+
+Política numérica: a parcela exata é `base × alíquota × extensão ÷ extensão
+total`, calculada em unidades de 10^-36; o total é a soma exata arredondada uma
+vez (HALF_EVEN, 2 casas); cada parcela é truncada no centavo e os centavos
+faltantes vão, um a um, às parcelas de maior resto (empate: menor número de
+trecho). Valores saem como **números JSON**, como no Java, não strings.
+
+Catálogos versionados em `src/data/`, extraídos das migrações Flyway:
+
+- `localidades.js`: 28 UFs (inclui `EX`=99/exterior) e 5.571 municípios IBGE;
+  município inexistente → 404 `MUNICIPIO_NAO_ENCONTRADO`; município fora da UF
+  → 404 `MUNICIPIO_NAO_PERTENCE_UF`.
+- `aliquotas-padrao.js`: `ALIQUOTA_REFERENCIA` efetiva após V0015/V0053 —
+  somente 2026 (CBS 0,9%, IBS UF 0,1%, IBS Mun 0,0%); fora da vigência → 404
+  `ALIQUOTA_NAO_ENCONTRADA`. `ALIQUOTA_PADRAO` está vazia, como no banco.
+
+O cabeçalho `x-warning-dados-simulados: 1` (CASO_GERAL) é emitido quando a data
+é a partir de 2027-01-01 e o cálculo é possível — hoje o catálogo rejeita essas
+datas antes, então o aviso permanece preparado para vigências futuras.
 
 ## Arquitetura e portabilidade
 

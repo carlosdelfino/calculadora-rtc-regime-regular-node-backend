@@ -8,6 +8,7 @@
 import { BaseCalculoService } from '../domain/base-calculo.js';
 import { BaseUnificadaService } from '../domain/base-unificada.js';
 import { BaseUnificadaNfseService } from '../domain/base-unificada-nfse.js';
+import { PedagioService } from '../domain/pedagio.js';
 
 /**
  * Factory sem estado para a composição de serviços substituíveis.
@@ -39,5 +40,14 @@ export class ServiceFactory {
    */
   static createBaseNfse() {
     return new BaseUnificadaNfseService();
+  }
+
+  /**
+   * Constrói o serviço de pedágio com catálogo de localidades e alíquotas embarcado.
+   * Isola o rateio geográfico por maior resto dos demais cálculos.
+   * @returns {PedagioService} Serviço determinístico sem recursos externos.
+   */
+  static createPedagio() {
+    return new PedagioService();
   }
 }

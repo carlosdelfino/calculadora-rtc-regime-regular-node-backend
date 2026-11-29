@@ -13,9 +13,10 @@ import { calculationKinds } from '../domain/base-calculo.js';
  * @param {import('../domain/base-calculo.js').BaseCalculoService} service Serviço da Factory.
  * @param {import('../domain/base-unificada.js').BaseUnificadaService} unifiedService Serviço unificado da Factory.
  * @param {import('../domain/base-unificada-nfse.js').BaseUnificadaNfseService} nfseService Serviço NFS-e da Factory.
+ * @param {import('../domain/pedagio.js').PedagioService} pedagioService Serviço de pedágio da Factory.
  * @returns {object} Documento OpenAPI 3.1 serializável.
  */
-export function createOpenApi(service, unifiedService, nfseService) {
+export function createOpenApi(service, unifiedService, nfseService, pedagioService) {
   const decimal = { oneOf: [{ type: 'string', pattern: '^\\d{1,18}(\\.\\d{1,12})?$', example: '105.00' }, { type: 'number', minimum: 0 }], description: 'Reais. Prefira string para preservar precisão; até 18 inteiros e 12 decimais. Omitido equivale a zero.' };
   const error = { type: 'object', required: ['error', 'nest_step'], properties: { error: { type: 'object', required: ['code', 'message', 'details'], properties: { code: { type: 'string' }, message: { type: 'string' }, details: { type: 'array', items: { type: 'object', properties: { field: { type: 'string' } } } } } }, nest_step: { type: 'string' } } };
   const json = schema => ({ 'application/json': { schema } });
@@ -75,6 +76,29 @@ export function createOpenApi(service, unifiedService, nfseService) {
             nest_step: { type: 'string' },
           } }) },
           ...Object.fromEntries([400, 405, 413, 415, 422, 500].map(status => [status, { description: 'Erro seguro de entrada ou transporte.', content: json(error) }])),
+        },
+      } },
+      '/calculadora/pedagio': { post: {
+        summary: 'Rateio de CBS/IBS por trecho em operação de pedágio', security: [], 'x-agent-level': 'public', 'x-human-usable': true,
+        description: `Port de PedagioService Java. Rateia CBS, IBS estadual e IBS municipal pelos trechos (${pedagioService.describe().catalogo}), com parcela truncada no centavo e maior resto fechando o total. Valida município/UF pelo catálogo IBGE do Flyway SQL: município inexistente ou fora da UF retorna 404; número duplicado, estrutura inválida ou extensão total zero retornam 422. Alíquota efetiva do trecho é informativa, em 4 casas. Datas fora da vigência do catálogo retornam 404; a partir de 2027-01-01 o Java sinalizaria x-warning-dados-simulados, mas o cálculo falha antes pela ausência de alíquota.`,
+        requestBody: { required: true, content: json({ type: 'object', additionalProperties: false, required: ['dataHoraEmissao', 'codigoMunicipioOrigem', 'ufMunicipioOrigem', 'cst', 'cClassTrib', 'baseCalculo', 'trechos'], properties: {
+          dataHoraEmissao: { type: 'string', example: '2026-06-03T03:00:00-03:00', description: 'Data e hora de emissão com fuso; a data local seleciona a vigência das alíquotas.' },
+          codigoMunicipioOrigem: { type: 'integer', minimum: 0, maximum: 9999999, example: 4314902 },
+          ufMunicipioOrigem: { type: 'string', minLength: 2, maxLength: 2, example: 'RS' },
+          cst: { type: 'string', minLength: 3, maxLength: 3, example: '000' },
+          cClassTrib: { type: 'string', minLength: 6, maxLength: 6, example: '000002' },
+          baseCalculo: { oneOf: [{ type: 'string', pattern: '^\\d{1,13}(\\.\\d{1,2})?$' }, { type: 'number', minimum: 0 }], description: 'Reais; tipo 13v2 do leiaute, até 2 casas.' },
+          trechos: { type: 'array', minItems: 1, items: { type: 'object', additionalProperties: false, required: pedagioService.describe().trecho, properties: {
+            numero: { type: 'integer', minimum: 1 }, municipio: { type: 'integer', minimum: 0, maximum: 9999999 }, uf: { type: 'string', minLength: 2, maxLength: 2 },
+            extensao: { oneOf: [{ type: 'string', pattern: '^-?\\d{1,18}(\\.\\d{1,12})?$' }, { type: 'number' }], description: 'Extensão do trecho (km); a soma não pode ser zero.' },
+          } } },
+        } }) },
+        responses: {
+          '200': { description: 'Trechos rateados e totais; números em JSON, como no Java.', headers: { 'x-warning-dados-simulados': { description: 'Presente com valor 1 (CASO_GERAL) quando dados simulados se aplicam.', schema: { type: 'integer' } } }, content: json({ type: 'object', required: ['trechos', 'total', 'nest_step'], properties: {
+            trechos: { type: 'array', items: { type: 'object' } },
+            total: { type: 'object' }, nest_step: { type: 'string' },
+          } }) },
+          ...Object.fromEntries([400, 404, 405, 413, 415, 422, 500].map(status => [status, { description: 'Erro seguro de entrada ou transporte.', content: json(error) }])),
         },
       } },
     },
