@@ -42,6 +42,13 @@ Não armazene dados privados nessa pasta. Sem build, a API funciona e a página 
 - `POST /calculadora/base-calculo/base-calculo-unificada`
 - `POST /calculadora/base-calculo/base-calculo-unificada-nfse`
 - `POST /calculadora/pedagio`
+- `POST /calculadora/nfse/base-calculo`
+- `POST /calculadora/nfse/indicador-operacao/validate`
+- `GET /calculadora/nfse/local-operacao?cIndOp=&dataOcorrenciaFatoGerador=`
+- `GET /calculadora/nfse/indicador-operacao?dataOcorrenciaFatoGerador=&nbs=`
+- `GET /calculadora/nfse/locais-fornecimento[?codigo=]`
+- `GET /calculadora/nfse/locais-incidencia[?codigo=]`
+- `GET /calculadora/nfse/situacoes-classificacoes-tributarias?nbs=&dataOcorrenciaFatoGerador=`
 - `GET /health`, `/openapi.json`, `/swagger` e `/redoc`
 
 Os cálculos reproduzem as somas, deduções e vigências de
@@ -163,6 +170,38 @@ O cabeçalho `x-warning-dados-simulados: 1` (CASO_GERAL) é emitido quando a dat
 é a partir de 2027-01-01 e o cálculo é possível — hoje o catálogo rejeita essas
 datas antes, então o aviso permanece preparado para vigências futuras.
 
+## Quinto pacote: serviços de apoio NFS-e
+
+Porta o `NfseService`/`IndicadorOperacaoRepository` Java sobre catálogos
+versionados extraídos das migrações Flyway (`NBS`, `CLASSIF_NBS_INDOP_LC`,
+`INDICADOR_OPERACAO_IBS_CBS`, `SITUACAO_TRIBUTARIA`, `CLASSIFICACAO_TRIBUTARIA`
+e os enums `LocalFornecimento`/`LocalIncidencia`), sem banco de dados.
+
+- `POST /calculadora/nfse/base-calculo`: `valorServico` menos
+  `descontoIncondicional`, `vCalcReeRepRes`, `vCalcDedRedIBSCBS`, `iss`, `pis`
+  e `cofins`. Ano mínimo 2026; PIS/COFINS não podem ser informados a partir de
+  2027 nem ISS a partir de 2033 (422); base negativa é rejeitada (422).
+- `POST /calculadora/nfse/indicador-operacao/validate`: retorna `valido`
+  quando existe vínculo vigente em `CLASSIF_NBS_INDOP_LC` para NBS + cClassTrib
+  + cIndOp na data; `cTribNac` (4 ou 6 dígitos) é opcional e filtra o código de
+  tributação nacional formatado (`0101` → `1.01`, `010101` → `1.01.01`).
+- `GET /calculadora/nfse/local-operacao`: local de fornecimento e de
+  incidência do indicador na data; indicador inexistente/fora de vigência → 404.
+- `GET /calculadora/nfse/indicador-operacao`: indicadores vigentes na data;
+  `nbs` opcional filtra pelo vínculo e aplica o fallback Java para a lista
+  geral quando não há vínculo; NBS inexistente → 404.
+- `GET /calculadora/nfse/locais-fornecimento` e `locais-incidencia`: catálogos
+  dos enums Java; `codigo` opcional seleciona um valor e código inválido → 422.
+- `GET /calculadora/nfse/situacoes-classificacoes-tributarias`: CST/cClassTrib
+  vigentes para o NBS na data; sem vínculo, aplica o fallback Java à
+  classificação `000001`; NBS inexistente → 404.
+
+Arrays (`indicador-operacao`, `locais-*`, `situacoes-classificacoes`) seguem o
+contrato Java sem `nest_step`; objetos únicos (`base-calculo`, `validate`,
+`local-operacao`) o incluem. O catálogo é injetado pela Factory em
+`src/data/nfse-catalogo.js`, gerado por `scripts/gerar-catalogo-flyway.mjs` com
+replay determinístico das migrações Flyway em SQLite embarcado.
+
 ## Arquitetura e portabilidade
 
 - `src/domain/`: regras determinísticas e estratégias por tipo de cálculo;
@@ -225,6 +264,10 @@ Siga os documentos do monorepo:
 
 | Data | Versão | Descrição |
 |---|---|---|
+| 2026-11-29 | 0.6.0 | Serviços de apoio NFS-e (base simples, validador de indicador e consultas de catálogo Flyway); RTC-021 validado |
+| 2026-11-29 | 0.5.0 | Pedágio por trechos com rateio de maior resto e catálogos IBGE/alíquota |
+| 2026-11-29 | 0.4.0 | Base unificada NFS-e com Simples Nacional, documentos e locação 99.03 |
+| 2026-11-27 | 0.3.0 | Base unificada NF-e/NFC-e com HALF_EVEN e avisos |
 | 2026-11-27 | 0.1.0 | Inicialização do repositório |
 
 ![footer](https://capsule-render.vercel.app/api?type=waving&color=gradient&height=100&section=footer&animation=twinkling)

@@ -44,8 +44,8 @@ async function readJson(request) {
  * @param {object} [options] Serviços de mercadorias, unificado e NFS-e, logger estruturado e adaptador opcional de assets.
  * @returns {{fetch: function(Request): Promise<Response>}} Aplicação Fetch portável.
  */
-export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), nfseService = ServiceFactory.createBaseNfse(), pedagioService = ServiceFactory.createPedagio(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
-  const schema = createOpenApi(service, unifiedService, nfseService, pedagioService);
+export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), nfseService = ServiceFactory.createBaseNfse(), pedagioService = ServiceFactory.createPedagio(), nfseApoioService = ServiceFactory.createNfseApoio(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
+  const schema = createOpenApi(service, unifiedService, nfseService, pedagioService, nfseApoioService);
   return {
     async fetch(request) {
       const requestId = crypto.randomUUID();
@@ -75,6 +75,28 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
           response = json({ ...body, nest_step: 'Rateio informativo por trecho; consulte as regras fiscais e o catálogo de alíquotas vigentes antes de utilizar os valores.' });
           if (headers) for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
           if (warningDadosSimulados) log('warn', 'calculation.simulated-data', { kind: 'pedagio', warning: warningDadosSimulados });
+        } else if (path.startsWith('/calculadora/nfse/')) {
+          const url = new URL(request.url);
+          const recurso = path.slice('/calculadora/nfse/'.length);
+          if (recurso === 'base-calculo' || recurso === 'indicador-operacao/validate') {
+            if (request.method !== 'POST') throw new ValidationError('Use POST neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
+            const result = recurso === 'base-calculo' ? nfseApoioService.calcularBaseCalculo(await readJson(request)) : nfseApoioService.validarIndicadorOperacao(await readJson(request));
+            response = json({ ...result, nest_step: 'Consulte as regras fiscais antes de utilizar o resultado; apuração de tributos ainda não portada.' });
+          } else {
+            if (!['GET', 'HEAD'].includes(request.method)) throw new ValidationError('Use GET neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
+            const parametro = nome => url.searchParams.get(nome) ?? undefined;
+            const operacoes = {
+              'local-operacao': () => nfseApoioService.consultarLocalOperacao(parametro('cIndOp'), parametro('dataOcorrenciaFatoGerador')),
+              'indicador-operacao': () => nfseApoioService.consultarIndicadoresOperacao(parametro('dataOcorrenciaFatoGerador'), parametro('nbs')),
+              'locais-fornecimento': () => nfseApoioService.consultarLocaisFornecimento(parametro('codigo')),
+              'locais-incidencia': () => nfseApoioService.consultarLocaisIncidencia(parametro('codigo')),
+              'situacoes-classificacoes-tributarias': () => nfseApoioService.consultarSituacoesClassificacoesPorNbs(parametro('nbs'), parametro('data')),
+            };
+            const operacao = operacoes[recurso];
+            if (!operacao) throw new ValidationError('Recurso não encontrado.', [], 404, 'NOT_FOUND');
+            const result = operacao();
+            response = json(Array.isArray(result) ? result : { ...result, nest_step: 'Consulte as regras fiscais antes de utilizar o resultado; apuração de tributos ainda não portada.' });
+          }
         } else if (['/openapi.json', '/swagger', '/redoc', '/health'].includes(path)) {
           if (!['GET', 'HEAD'].includes(request.method)) throw new ValidationError('Use GET ou HEAD.', [], 405, 'METHOD_NOT_ALLOWED');
           if (path === '/openapi.json') response = json(schema);

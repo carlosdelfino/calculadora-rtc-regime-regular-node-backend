@@ -14,14 +14,15 @@ import { calculationKinds } from '../domain/base-calculo.js';
  * @param {import('../domain/base-unificada.js').BaseUnificadaService} unifiedService Serviço unificado da Factory.
  * @param {import('../domain/base-unificada-nfse.js').BaseUnificadaNfseService} nfseService Serviço NFS-e da Factory.
  * @param {import('../domain/pedagio.js').PedagioService} pedagioService Serviço de pedágio da Factory.
+ * @param {import('../domain/nfse-apoio.js').NfseApoioService} nfseApoioService Serviço de apoio NFS-e da Factory.
  * @returns {object} Documento OpenAPI 3.1 serializável.
  */
-export function createOpenApi(service, unifiedService, nfseService, pedagioService) {
+export function createOpenApi(service, unifiedService, nfseService, pedagioService, nfseApoioService) {
   const decimal = { oneOf: [{ type: 'string', pattern: '^\\d{1,18}(\\.\\d{1,12})?$', example: '105.00' }, { type: 'number', minimum: 0 }], description: 'Reais. Prefira string para preservar precisão; até 18 inteiros e 12 decimais. Omitido equivale a zero.' };
   const error = { type: 'object', required: ['error', 'nest_step'], properties: { error: { type: 'object', required: ['code', 'message', 'details'], properties: { code: { type: 'string' }, message: { type: 'string' }, details: { type: 'array', items: { type: 'object', properties: { field: { type: 'string' } } } } } }, nest_step: { type: 'string' } } };
   const json = schema => ({ 'application/json': { schema } });
   return {
-    openapi: '3.1.0', info: { title: 'RTC — Bases de cálculo (migração parcial)', version: '0.4.0', description: 'Homologação. Port de BaseCalculoService, BaseCalculoUnificadaService e BaseCalculoUnificadaNfseService Java, não calcula tributos finais. Acesso público: sem autenticação, nível de agente público, utilizável por humanos. Valores retornados como strings decimais exatas; contrato não é substituto integral do Java.' },
+    openapi: '3.1.0', info: { title: 'RTC — Bases de cálculo (migração parcial)', version: '0.6.0', description: 'Homologação. Port de BaseCalculoService, BaseCalculoUnificadaService, BaseCalculoUnificadaNfseService, PedagioService e NfseService (apoio) Java, não calcula tributos finais. Acesso público: sem autenticação, nível de agente público, utilizável por humanos. Valores retornados como strings decimais exatas; contrato não é substituto integral do Java.' },
     paths: { ...Object.fromEntries(calculationKinds.map(kind => {
       const definition = service.describe(kind);
       return [`/calculadora/base-calculo/${kind}`, { post: {
@@ -101,6 +102,48 @@ export function createOpenApi(service, unifiedService, nfseService, pedagioServi
           ...Object.fromEntries([400, 404, 405, 413, 415, 422, 500].map(status => [status, { description: 'Erro seguro de entrada ou transporte.', content: json(error) }])),
         },
       } },
+      '/calculadora/nfse/base-calculo': { post: {
+        summary: 'Base de cálculo simples da NFS-e', security: [], 'x-agent-level': 'public', 'x-human-usable': true,
+        description: 'Port de NfseService.calcularBaseCalculo. valorServico menos descontoIncondicional, vCalcReeRepRes, vCalcDedRedIBSCBS, ISS, PIS e COFINS. Ano mínimo 2026; PIS/COFINS não podem ser informados a partir de 2027 nem ISS a partir de 2033; base negativa é rejeitada. Componentes nulos/omitidos valem zero.',
+        requestBody: { required: true, content: json({ type: 'object', additionalProperties: false, required: ['anoFatoGerador', 'valorServico'], properties: {
+          anoFatoGerador: { type: 'integer', minimum: 2026, maximum: 9999 },
+          valorServico: decimal,
+          ...Object.fromEntries(['descontoIncondicional', 'vCalcReeRepRes', 'vCalcDedRedIBSCBS', 'iss', 'pis', 'cofins'].map(field => [field, decimal])),
+        } }) },
+        responses: {
+          '200': { description: 'Base calculada sem arredondamento intermediário.', content: json({ type: 'object', required: ['baseCalculo', 'nest_step'], properties: { baseCalculo: { type: 'number', example: 70.75 }, nest_step: { type: 'string' } } }) },
+          ...Object.fromEntries([400, 405, 413, 415, 422, 500].map(status => [status, { description: 'Erro seguro de entrada ou transporte.', content: json(error) }])),
+        },
+      } },
+      '/calculadora/nfse/indicador-operacao/validate': { post: {
+        summary: 'Valida combinação NBS + cClassTrib + cIndOp (+ cTribNac)', security: [], 'x-agent-level': 'public', 'x-human-usable': true,
+        description: 'Port da validação do IndicadorOperacaoRepository: a combinação existe quando há vínculo vigente em CLASSIF_NBS_INDOP_LC entre o NBS, a classificação e o indicador na data; cTribNac (4 ou 6 dígitos) é opcional e filtra o código de tributação nacional.',
+        requestBody: { required: true, content: json({ type: 'object', additionalProperties: false, required: ['nbs', 'cClassTrib', 'cIndOp', 'dataOcorrenciaFatoGerador'], properties: {
+          nbs: { type: 'string', pattern: '^\\d{9}$', example: '115021000' },
+          cClassTrib: { type: 'string', pattern: '^\\d{6}$', example: '000001' },
+          cIndOp: { type: 'string', pattern: '^\\d{6}$', example: '100301' },
+          cTribNac: { type: 'string', pattern: '^\\d{4}$|^\\d{6}$', example: '0101' },
+          dataOcorrenciaFatoGerador: { type: 'string', format: 'date', example: '2026-01-01' },
+        } }) },
+        responses: {
+          '200': { description: 'Resultado da validação (valido booleano).', content: json({ type: 'object', required: ['valido', 'nest_step'], properties: { valido: { type: 'boolean' }, nest_step: { type: 'string' } } }) },
+          ...Object.fromEntries([400, 405, 413, 415, 422, 500].map(status => [status, { description: 'Erro seguro de entrada ou transporte.', content: json(error) }])),
+        },
+      } },
+      ...Object.fromEntries([
+        ['/calculadora/nfse/local-operacao', 'Local da operação pelo indicador', 'cIndOp e dataOcorrenciaFatoGerador; 404 quando o indicador não existe ou está fora de vigência.'],
+        ['/calculadora/nfse/indicador-operacao', 'Indicadores de operação vigentes', 'dataOcorrenciaFatoGerador obrigatória; nbs (9 dígitos) opcional, com fallback para a lista geral quando o vínculo não existe; NBS inexistente retorna 404.'],
+        ['/calculadora/nfse/locais-fornecimento', 'Locais de fornecimento (enum LocalFornecimento)', 'codigo opcional filtra um único valor; código inválido retorna 422.'],
+        ['/calculadora/nfse/locais-incidencia', 'Locais de incidência (enum LocalIncidencia)', 'codigo opcional filtra um único valor; código inválido retorna 422.'],
+        ['/calculadora/nfse/situacoes-classificacoes-tributarias', 'Situações e classificações por NBS', 'nbs (9 dígitos) e data obrigatórios; NBS inexistente retorna 404 e sem vínculo aplica o fallback 000001 do Java.'],
+      ].map(([path, summary, detalhe]) => [path, { get: {
+        summary, security: [], 'x-agent-level': 'public', 'x-human-usable': true,
+        description: `Consulta de apoio NFS-e portada do NfseService Java sobre o catálogo Flyway versionado. ${detalhe} Arrays preservam o contrato Java sem nest_step; objetos únicos o incluem.`,
+        responses: {
+          '200': { description: 'Resultado da consulta.', content: json({ anyOf: [{ type: 'array', items: { type: 'object' } }, { type: 'object' }] }) },
+          ...Object.fromEntries([400, 404, 405, 422, 500].map(status => [status, { description: 'Erro seguro de entrada.', content: json(error) }])),
+        },
+      } }])),
     },
   };
 }

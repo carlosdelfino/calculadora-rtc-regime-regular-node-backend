@@ -9,6 +9,7 @@ import { BaseCalculoService } from '../domain/base-calculo.js';
 import { BaseUnificadaService } from '../domain/base-unificada.js';
 import { BaseUnificadaNfseService } from '../domain/base-unificada-nfse.js';
 import { PedagioService } from '../domain/pedagio.js';
+import { NfseApoioService } from '../domain/nfse-apoio.js';
 
 /**
  * Factory sem estado para a composição de serviços substituíveis.
@@ -49,5 +50,14 @@ export class ServiceFactory {
    */
   static createPedagio() {
     return new PedagioService();
+  }
+
+  /**
+   * Constrói o serviço de apoio NFS-e com o catálogo Flyway embarcado.
+   * Isola indicadores de operação, NBS e classificações dos demais cálculos.
+   * @returns {NfseApoioService} Serviço de consultas e base simples de NFS-e.
+   */
+  static createNfseApoio() {
+    return new NfseApoioService();
   }
 }

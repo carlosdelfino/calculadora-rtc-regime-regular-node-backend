@@ -9,6 +9,7 @@
     "test": "node --test",
     "test:coverage": "node --experimental-test-coverage --test",
     "build": "node --check src/index.js && node --check src/http/application.js",
+    "catalogo:nfse": "node --experimental-sqlite scripts/gerar-catalogo-flyway.mjs",
     "build:install": "npm ci && npm run build"
   },
   "keywords": [
