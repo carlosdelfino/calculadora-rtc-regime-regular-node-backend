@@ -12,14 +12,15 @@ import { calculationKinds } from '../domain/base-calculo.js';
  * Mantém os DTOs publicados alinhados aos campos validados no domínio.
  * @param {import('../domain/base-calculo.js').BaseCalculoService} service Serviço da Factory.
  * @param {import('../domain/base-unificada.js').BaseUnificadaService} unifiedService Serviço unificado da Factory.
+ * @param {import('../domain/base-unificada-nfse.js').BaseUnificadaNfseService} nfseService Serviço NFS-e da Factory.
  * @returns {object} Documento OpenAPI 3.1 serializável.
  */
-export function createOpenApi(service, unifiedService) {
+export function createOpenApi(service, unifiedService, nfseService) {
   const decimal = { oneOf: [{ type: 'string', pattern: '^\\d{1,18}(\\.\\d{1,12})?$', example: '105.00' }, { type: 'number', minimum: 0 }], description: 'Reais. Prefira string para preservar precisão; até 18 inteiros e 12 decimais. Omitido equivale a zero.' };
   const error = { type: 'object', required: ['error', 'nest_step'], properties: { error: { type: 'object', required: ['code', 'message', 'details'], properties: { code: { type: 'string' }, message: { type: 'string' }, details: { type: 'array', items: { type: 'object', properties: { field: { type: 'string' } } } } } }, nest_step: { type: 'string' } } };
   const json = schema => ({ 'application/json': { schema } });
   return {
-    openapi: '3.1.0', info: { title: 'RTC — Bases de cálculo (migração parcial)', version: '0.3.0', description: 'Homologação. Port de BaseCalculoService.java e BaseCalculoUnificadaService.java, não calcula tributos finais. Acesso público: sem autenticação, nível de agente público, utilizável por humanos. Valores retornados como strings decimais exatas; contrato não é substituto integral do Java.' },
+    openapi: '3.1.0', info: { title: 'RTC — Bases de cálculo (migração parcial)', version: '0.4.0', description: 'Homologação. Port de BaseCalculoService, BaseCalculoUnificadaService e BaseCalculoUnificadaNfseService Java, não calcula tributos finais. Acesso público: sem autenticação, nível de agente público, utilizável por humanos. Valores retornados como strings decimais exatas; contrato não é substituto integral do Java.' },
     paths: { ...Object.fromEntries(calculationKinds.map(kind => {
       const definition = service.describe(kind);
       return [`/calculadora/base-calculo/${kind}`, { post: {
@@ -42,6 +43,36 @@ export function createOpenApi(service, unifiedService) {
           '200': { description: 'Bases publicadas e avisos; negativo não é erro de transporte neste endpoint.', content: json({ type: 'object', required: ['baseRG', 'baseIS', 'baseSN', 'avisos', 'nest_step'], properties: {
             ...Object.fromEntries(['baseRG', 'baseIS', 'baseSN'].map(field => [field, { type: 'string', pattern: '^-?\\d+\\.\\d{2}$', example: '850.00' }])),
             avisos: { type: 'array', items: { type: 'string' } }, nest_step: { type: 'string' },
+          } }) },
+          ...Object.fromEntries([400, 405, 413, 415, 422, 500].map(status => [status, { description: 'Erro seguro de entrada ou transporte.', content: json(error) }])),
+        },
+      } },
+      '/calculadora/base-calculo/base-calculo-unificada-nfse': { post: {
+        summary: 'Bases unificadas RG e SN para NFS-e', security: [], 'x-agent-level': 'public', 'x-human-usable': true,
+        description: `Port de BaseCalculoUnificadaNfseService Java. Situações: comum, salaoParceiro, locacao9903 (grupo locacao obrigatório). Documentos de ajuste usam tipos ${nfseService.describe().tiposAjuste.join(', ')}; tipo 199 exige xTpAjusteBC e tipo 9 só repercute no SN em salaoParceiro com regime 1 ou 2. Erros de negócio retornam em erros com HTTP 200; falhas estruturais usam 422. MEI retorna bases nulas. Publicação HALF_EVEN em duas casas.`,
+        requestBody: { required: true, content: json({ type: 'object', additionalProperties: false, required: ['anoFatoGerador', 'opSimpNac', 'situacao'], properties: {
+          anoFatoGerador: { type: 'integer', minimum: 1, maximum: 9999 },
+          opSimpNac: { anyOf: [{ type: 'integer', enum: [1, 2, 3, 4] }, { type: 'string', enum: ['1', '2', '3', '4'] }], description: '1=Não optante, 2=MEI, 3=Optante ME/EPP, 4=Optante pendente.' },
+          situacao: { type: 'string', enum: ['comum', 'salaoParceiro', 'locacao9903'] },
+          regApIBSCBSSN: { anyOf: [{ type: 'integer', enum: [1, 2, 3] }, { type: 'string', enum: ['1', '2', '3'] }, { type: 'null' }], description: 'Obrigatório para optantes (3,4); proibido para não optante. 1=IBS+CBS pelo SN, 2=CBS pelo SN + IBS regular, 3=Ambos regulares.' },
+          ...Object.fromEntries(nfseService.describe().campos.map(field => [field, { anyOf: [{ oneOf: [{ type: 'string', pattern: '^-?\\d{1,18}(\\.\\d{1,12})?$' }, { type: 'number' }] }, { type: 'null' }], description: `${field}: Reais, com sinal permitido neste endpoint; nulo/omitido equivale a zero.` }])),
+          documentos: { anyOf: [{ type: 'array', items: { type: 'object', additionalProperties: false, required: ['tpAjusteBC', 'vAjusteAplic'], properties: {
+            tpAjusteBC: { type: 'string', enum: nfseService.describe().tiposAjuste, description: 'Código do ajuste; desconhecido é ignorado com aviso.' },
+            vAjusteAplic: decimal,
+            xTpAjusteBC: { anyOf: [{ type: 'string' }, { type: 'null' }], description: 'Obrigatória para o tipo 199.' },
+          } } }, { type: 'null' }] },
+          locacao: { anyOf: [{ type: 'object', additionalProperties: false, required: ['pCopropriedade', 'vTotOper', 'vDescIncondTot', 'somaAjustesLocImoveis'], properties: {
+            pCopropriedade: { ...decimal, description: 'Percentual de copropriedade (100 = locador único); acima de 100 permitido pelo Java.' },
+            vTotOper: decimal, vDescIncondTot: decimal, somaAjustesLocImoveis: decimal,
+          } }, { type: 'null' }], description: 'Obrigatório apenas quando situacao=locacao9903.' },
+        } }) },
+        responses: {
+          '200': { description: 'Bases publicadas (ou nulas para MEI/sem SN), avisos e erros de negócio.', content: json({ type: 'object', required: ['baseRG', 'baseSN', 'avisos', 'erros', 'nest_step'], properties: {
+            baseRG: { anyOf: [{ type: 'string', pattern: '^-?\\d+\\.\\d{2}$', example: '80.00' }, { type: 'null' }] },
+            baseSN: { anyOf: [{ type: 'string', pattern: '^-?\\d+\\.\\d{2}$', example: '90.00' }, { type: 'null' }] },
+            avisos: { type: 'array', items: { type: 'string' } },
+            erros: { type: 'array', items: { type: 'object', required: ['codigo', 'mensagem'], properties: { codigo: { type: 'string', examples: ['EXXX-REGAP', 'E1534', 'LEIAUTE-XTP', 'EXXX-LOC-SN', 'E0436', 'BASE-NEGATIVA'] }, mensagem: { type: 'string' } } } },
+            nest_step: { type: 'string' },
           } }) },
           ...Object.fromEntries([400, 405, 413, 415, 422, 500].map(status => [status, { description: 'Erro seguro de entrada ou transporte.', content: json(error) }])),
         },

@@ -39,12 +39,14 @@ Não armazene dados privados nessa pasta. Sem build, a API funciona e a página 
 
 - `POST /calculadora/base-calculo/cbs-ibs-mercadorias`
 - `POST /calculadora/base-calculo/is-mercadorias`
+- `POST /calculadora/base-calculo/base-calculo-unificada`
+- `POST /calculadora/base-calculo/base-calculo-unificada-nfse`
 - `GET /health`, `/openapi.json`, `/swagger` e `/redoc`
 
 Os cálculos reproduzem as somas, deduções e vigências de
-`BaseCalculoService.java`. O segundo pacote adiciona a base unificada NF-e/NFC-e,
-conforme abaixo. Ainda não incluem NFS-e, apuração
-final de IBS/CBS/IS, tabelas fiscais, XML, pedágio ou dados abertos.
+`BaseCalculoService.java`. O segundo pacote adiciona a base unificada NF-e/NFC-e
+e o terceiro adiciona a base unificada NFS-e, conforme abaixo. Ainda não incluem
+apuração final de IBS/CBS/IS, tabelas fiscais, XML, pedágio ou dados abertos.
 Os testes reutilizam vetores dos testes de integração Java; a suíte Java não foi executada nesta entrega.
 
 Exemplo de entrada CBS/IBS:
@@ -95,7 +97,37 @@ inalterada a saída exata dos endpoints anteriores. Não há novas dependências
 O contrato aceita até 18 inteiros e 12 decimais, diferente da precisão arbitrária
 interna do BigDecimal Java; valores de maior precisão não são truncados: são rejeitados.
 Avisos são registrados apenas por quantidade e tipo de cálculo, nunca com valores.
-NFS-e, apuração final e validação nativa nos provedores continuam fora desta fatia.
+
+## Terceiro pacote: base unificada NFS-e
+
+`POST /calculadora/base-calculo/base-calculo-unificada-nfse` retorna `baseRG`,
+`baseSN`, `avisos`, `erros` e `nest_step`, conforme
+`BaseCalculoUnificadaNfseService.java` e os enums de situação, opção do SN e
+tipos de ajuste. Exemplo:
+
+```json
+{"anoFatoGerador":2026,"opSimpNac":3,"situacao":"salaoParceiro","regApIBSCBSSN":1,"vServ":"500","vDescIncond":"20","vISSQN":"15","vPIS":"0.65","vCOFINS":"3","documentos":[{"tpAjusteBC":"9","vAjusteAplic":"15"}]}
+```
+
+Retorna `baseRG` 461.35 e `baseSN` 465.00.
+
+Diferenças de contrato desta operação, preservadas do Java:
+
+- **Erros de negócio retornam em `erros` com HTTP 200** (EXXX-REGAP, E1534,
+  LEIAUTE-XTP, EXXX-LOC-SN, E0436 e BASE-NEGATIVA); falhas estruturais usam 422.
+- `vServ` e dedutores aceitam sinal negativo; valores de documentos e locação
+  são não negativos. Nulo/omitido equivale a zero.
+- MEI devolve bases nulas com aviso E1302; `baseSN` é nula para não optante,
+  para optante sem `regApIBSCBSSN` e para MEI.
+- Situação `locacao9903` exige o grupo `locacao` completo; o percentual de
+  copropriedade é aplicado por multiplicação exata em unidades de 10^-24,
+  arredondando só na publicação. Documentos são ignorados na locação, com aviso.
+- Tipo 9 só deduz do SN em `salaoParceiro` com regime 1 ou 2; tipo 199 sem
+  `xTpAjusteBC` gera erro e é excluído das somas; códigos desconhecidos viram aviso.
+
+A vigência aplicada segue os testes Java: PIS/COFINS somente em 2026 e ISSQN até
+2032; não extrapolamos regras além do catálogo. Logs registram apenas quantidade
+e tipo (`calculation.business-errors`, `calculation.warnings`), nunca valores.
 
 ## Arquitetura e portabilidade
 

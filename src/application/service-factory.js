@@ -7,6 +7,7 @@
  */
 import { BaseCalculoService } from '../domain/base-calculo.js';
 import { BaseUnificadaService } from '../domain/base-unificada.js';
+import { BaseUnificadaNfseService } from '../domain/base-unificada-nfse.js';
 
 /**
  * Factory sem estado para a composição de serviços substituíveis.
@@ -29,5 +30,14 @@ export class ServiceFactory {
    */
   static createBaseUnificada() {
     return new BaseUnificadaService();
+  }
+
+  /**
+   * Constrói o serviço de bases unificadas NFS-e.
+   * Isola Simples Nacional, documentos de ajuste e locação dos demais cálculos.
+   * @returns {BaseUnificadaNfseService} Serviço determinístico sem recursos externos.
+   */
+  static createBaseNfse() {
+    return new BaseUnificadaNfseService();
   }
 }

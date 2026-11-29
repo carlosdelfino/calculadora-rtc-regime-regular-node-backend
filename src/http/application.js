@@ -41,11 +41,11 @@ async function readJson(request) {
 /**
  * Compõe a aplicação HTTP com colaboradores substituíveis.
  * Não inicia servidor nem mantém dados de usuário entre requisições.
- * @param {object} [options] Serviços de mercadorias e unificado, logger estruturado e adaptador opcional de assets.
+ * @param {object} [options] Serviços de mercadorias, unificado e NFS-e, logger estruturado e adaptador opcional de assets.
  * @returns {{fetch: function(Request): Promise<Response>}} Aplicação Fetch portável.
  */
-export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
-  const schema = createOpenApi(service, unifiedService);
+export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), nfseService = ServiceFactory.createBaseNfse(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
+  const schema = createOpenApi(service, unifiedService, nfseService);
   return {
     async fetch(request) {
       const requestId = crypto.randomUUID();
@@ -58,12 +58,15 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
       try {
         const prefix = '/calculadora/base-calculo/';
         const kind = path.startsWith(prefix) ? path.slice(prefix.length) : '';
-        if (calculationKinds.includes(kind) || kind === 'base-calculo-unificada') {
+        const kinds = [...calculationKinds, 'base-calculo-unificada', 'base-calculo-unificada-nfse'];
+        if (kinds.includes(kind)) {
           if (request.method !== 'POST') throw new ValidationError('Use POST neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
           const input = await readJson(request);
-          const result = kind === 'base-calculo-unificada' ? unifiedService.calculate(input) : service.calculate(kind, input);
+          const result = kind === 'base-calculo-unificada-nfse' ? nfseService.calculate(input) : kind === 'base-calculo-unificada' ? unifiedService.calculate(input) : service.calculate(kind, input);
           if (result.avisos?.length) log('warn', 'calculation.warnings', { kind, count: result.avisos.length });
-          response = json({ ...result, nest_step: result.avisos?.length ? 'Revise os avisos de campos ignorados antes de utilizar as bases; isto não é apuração final dos tributos.' : 'Consulte as regras fiscais antes de utilizar a base; apuração de tributos ainda não portada.' });
+          if (result.erros?.length) log('warn', 'calculation.business-errors', { kind, count: result.erros.length });
+          const orientacao = result.erros?.length ? 'Revise os erros de negócio retornados antes de utilizar as bases; isto não é apuração final dos tributos.' : result.avisos?.length ? 'Revise os avisos de campos ignorados antes de utilizar as bases; isto não é apuração final dos tributos.' : 'Consulte as regras fiscais antes de utilizar a base; apuração de tributos ainda não portada.';
+          response = json({ ...result, nest_step: orientacao });
         } else if (['/openapi.json', '/swagger', '/redoc', '/health'].includes(path)) {
           if (!['GET', 'HEAD'].includes(request.method)) throw new ValidationError('Use GET ou HEAD.', [], 405, 'METHOD_NOT_ALLOWED');
           if (path === '/openapi.json') response = json(schema);
