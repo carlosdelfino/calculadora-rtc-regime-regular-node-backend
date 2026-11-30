@@ -49,6 +49,13 @@ Não armazene dados privados nessa pasta. Sem build, a API funciona e a página 
 - `GET /calculadora/nfse/locais-fornecimento[?codigo=]`
 - `GET /calculadora/nfse/locais-incidencia[?codigo=]`
 - `GET /calculadora/nfse/situacoes-classificacoes-tributarias?nbs=&dataOcorrenciaFatoGerador=`
+- `GET /calculadora/dados-abertos/ufs`
+- `GET /calculadora/dados-abertos/ufs/municipios?siglaUf=`
+- `GET /calculadora/dados-abertos/ncm?ncm=&data=`
+- `GET /calculadora/dados-abertos/ncm/vigentes?data=`
+- `GET /calculadora/dados-abertos/nbs?nbs=&data=`
+- `GET /calculadora/dados-abertos/nbs/lista?data=`
+- `GET /calculadora/dados-abertos/nbs-aplicaveis?cClassTrib=&data=`
 - `GET /health`, `/openapi.json`, `/swagger` e `/redoc`
 
 Os cálculos reproduzem as somas, deduções e vigências de
@@ -201,6 +208,35 @@ contrato Java sem `nest_step`; objetos únicos (`base-calculo`, `validate`,
 `local-operacao`) o incluem. O catálogo é injetado pela Factory em
 `src/data/nfse-catalogo.js`, gerado por `scripts/gerar-catalogo-flyway.mjs` com
 replay determinístico das migrações Flyway em SQLite embarcado.
+
+## Sexto pacote: dados abertos de localidades e nomenclaturas
+
+Subconjunto do `DadosAbertosService` Java, sem banco em runtime:
+
+- `GET /calculadora/dados-abertos/ufs`: sigla, nome e código IBGE das UFs
+  (`Cache-Control: public, max-age=3600`, como no Java);
+- `GET /calculadora/dados-abertos/ufs/municipios?siglaUf=`: municípios da UF;
+  UF desconhecida retorna lista vazia, como no Java;
+- `GET /calculadora/dados-abertos/ncm?ncm=&data=`: hierarquia de descrições
+  (capítulo/posição/subposição/item/subitem) e sinalização de tributação pelo
+  Imposto Seletivo pelas alíquotas ad valorem/ad rem vigentes; NCM inexistente
+  na data → 404; emite `x-warning-dados-simulados` quando tributado a partir
+  de 2027-01-01;
+- `GET /calculadora/dados-abertos/ncm/vigentes?data=`: NCMs completos (8
+  dígitos) vigentes, ordenados, com cache público;
+- `GET /calculadora/dados-abertos/nbs?nbs=&data=` e `/nbs/lista?data=`:
+  hierarquia NBS (capítulo/posição/subposições/item) e lista vigente;
+- `GET /calculadora/dados-abertos/nbs-aplicaveis?cClassTrib=&data=`: NBS
+  vinculadas à classificação CBS/IBS vigente; nomenclatura sem `NBS` retorna
+  vazio; sem vínculo registrado retorna todas as NBS; exceções vigentes são
+  excluídas, como no Java.
+
+A seleção hierárquica de alíquota reproduz a consulta Java: o vínculo usa o
+prefixo do código consultado, exceções nos dois sentidos do prefixo eliminam o
+vínculo e a alíquota do prefixo mais longo prevalece. O catálogo
+`src/data/dados-abertos-catalogo.js` é gerado pelo mesmo
+`scripts/gerar-catalogo-flyway.mjs` (NCM 15.162, NBS 1.237, vínculos
+NBS_APLICAVEL 118 e alíquotas do banco de homologação).
 
 ## Arquitetura e portabilidade
 

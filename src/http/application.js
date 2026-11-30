@@ -44,8 +44,8 @@ async function readJson(request) {
  * @param {object} [options] Serviços de mercadorias, unificado e NFS-e, logger estruturado e adaptador opcional de assets.
  * @returns {{fetch: function(Request): Promise<Response>}} Aplicação Fetch portável.
  */
-export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), nfseService = ServiceFactory.createBaseNfse(), pedagioService = ServiceFactory.createPedagio(), nfseApoioService = ServiceFactory.createNfseApoio(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
-  const schema = createOpenApi(service, unifiedService, nfseService, pedagioService, nfseApoioService);
+export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), nfseService = ServiceFactory.createBaseNfse(), pedagioService = ServiceFactory.createPedagio(), nfseApoioService = ServiceFactory.createNfseApoio(), dadosAbertosService = ServiceFactory.createDadosAbertos(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
+  const schema = createOpenApi(service, unifiedService, nfseService, pedagioService, nfseApoioService, dadosAbertosService);
   return {
     async fetch(request) {
       const requestId = crypto.randomUUID();
@@ -97,6 +97,32 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
             const result = operacao();
             response = json(Array.isArray(result) ? result : { ...result, nest_step: 'Consulte as regras fiscais antes de utilizar o resultado; apuração de tributos ainda não portada.' });
           }
+        } else if (path.startsWith('/calculadora/dados-abertos/')) {
+          if (!['GET', 'HEAD'].includes(request.method)) throw new ValidationError('Use GET neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
+          const url = new URL(request.url);
+          const parametro = nome => url.searchParams.get(nome) ?? undefined;
+          const recurso = path.slice('/calculadora/dados-abertos/'.length);
+          const CACHE_DADOS_ABERTOS = 'public, max-age=3600';
+          const operacoes = {
+            'ufs': { fn: () => dadosAbertosService.consultarUfs(), cache: true },
+            'ufs/municipios': { fn: () => dadosAbertosService.consultarMunicipiosPorSiglaUf(parametro('siglaUf')), cache: true },
+            'ncm': { fn: () => dadosAbertosService.consultarNcm(parametro('ncm'), parametro('data')) },
+            'ncm/vigentes': { fn: () => dadosAbertosService.consultarNcmsVigentes(parametro('data')), cache: true },
+            'nbs': { fn: () => dadosAbertosService.consultarNbs(parametro('nbs'), parametro('data')) },
+            'nbs/lista': { fn: () => dadosAbertosService.listarNbs(parametro('data')) },
+            'nbs-aplicaveis': { fn: () => dadosAbertosService.listarNbsAplicaveisPorClassificacao(parametro('cClassTrib'), parametro('data')) },
+          };
+          const operacao = operacoes[recurso];
+          if (!operacao) throw new ValidationError('Recurso não encontrado.', [], 404, 'NOT_FOUND');
+          const out = operacao.fn();
+          const warningDadosSimulados = Array.isArray(out) ? undefined : out.warningDadosSimulados;
+          const body = Array.isArray(out) ? out : (() => { const { warningDadosSimulados: _, ...rest } = out; return { ...rest, nest_step: 'Consulte as regras fiscais antes de utilizar o resultado; o catálogo reproduz o banco de homologação.' }; })();
+          response = json(body);
+          if (operacao.cache) response.headers.set('cache-control', CACHE_DADOS_ABERTOS);
+          if (warningDadosSimulados) {
+            response.headers.set('x-warning-dados-simulados', String(warningDadosSimulados));
+            log('warn', 'calculation.simulated-data', { kind: 'dados-abertos', warning: warningDadosSimulados });
+          }
         } else if (['/openapi.json', '/swagger', '/redoc', '/health'].includes(path)) {
           if (!['GET', 'HEAD'].includes(request.method)) throw new ValidationError('Use GET ou HEAD.', [], 405, 'METHOD_NOT_ALLOWED');
           if (path === '/openapi.json') response = json(schema);
@@ -115,7 +141,7 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
       headers.set('x-request-id', requestId);
       headers.set('x-content-type-options', 'nosniff');
       headers.set('referrer-policy', 'no-referrer');
-      headers.set('cache-control', 'no-store');
+      if (!headers.has('cache-control')) headers.set('cache-control', 'no-store');
       if (response.status === 405) headers.set('allow', path.startsWith('/calculadora/') ? 'POST' : 'GET, HEAD');
       log('info', 'request.completed', { status: response.status, durationMs: Date.now() - started });
       return new Response(request.method === 'HEAD' ? null : response.body, { status: response.status, headers });

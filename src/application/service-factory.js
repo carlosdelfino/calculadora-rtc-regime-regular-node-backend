@@ -10,6 +10,7 @@ import { BaseUnificadaService } from '../domain/base-unificada.js';
 import { BaseUnificadaNfseService } from '../domain/base-unificada-nfse.js';
 import { PedagioService } from '../domain/pedagio.js';
 import { NfseApoioService } from '../domain/nfse-apoio.js';
+import { DadosAbertosService } from '../domain/dados-abertos.js';
 
 /**
  * Factory sem estado para a composição de serviços substituíveis.
@@ -59,5 +60,14 @@ export class ServiceFactory {
    */
   static createNfseApoio() {
     return new NfseApoioService();
+  }
+
+  /**
+   * Constrói o serviço de dados abertos com o catálogo Flyway embarcado.
+   * Isola localidades e nomenclaturas NCM/NBS dos demais serviços.
+   * @returns {DadosAbertosService} Serviço de consultas de dados abertos.
+   */
+  static createDadosAbertos() {
+    return new DadosAbertosService();
   }
 }

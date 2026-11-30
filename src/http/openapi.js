@@ -17,7 +17,7 @@ import { calculationKinds } from '../domain/base-calculo.js';
  * @param {import('../domain/nfse-apoio.js').NfseApoioService} nfseApoioService Serviço de apoio NFS-e da Factory.
  * @returns {object} Documento OpenAPI 3.1 serializável.
  */
-export function createOpenApi(service, unifiedService, nfseService, pedagioService, nfseApoioService) {
+export function createOpenApi(service, unifiedService, nfseService, pedagioService, nfseApoioService, dadosAbertosService) {
   const decimal = { oneOf: [{ type: 'string', pattern: '^\\d{1,18}(\\.\\d{1,12})?$', example: '105.00' }, { type: 'number', minimum: 0 }], description: 'Reais. Prefira string para preservar precisão; até 18 inteiros e 12 decimais. Omitido equivale a zero.' };
   const error = { type: 'object', required: ['error', 'nest_step'], properties: { error: { type: 'object', required: ['code', 'message', 'details'], properties: { code: { type: 'string' }, message: { type: 'string' }, details: { type: 'array', items: { type: 'object', properties: { field: { type: 'string' } } } } } }, nest_step: { type: 'string' } } };
   const json = schema => ({ 'application/json': { schema } });
@@ -139,6 +139,22 @@ export function createOpenApi(service, unifiedService, nfseService, pedagioServi
       ].map(([path, summary, detalhe]) => [path, { get: {
         summary, security: [], 'x-agent-level': 'public', 'x-human-usable': true,
         description: `Consulta de apoio NFS-e portada do NfseService Java sobre o catálogo Flyway versionado. ${detalhe} Arrays preservam o contrato Java sem nest_step; objetos únicos o incluem.`,
+        responses: {
+          '200': { description: 'Resultado da consulta.', content: json({ anyOf: [{ type: 'array', items: { type: 'object' } }, { type: 'object' }] }) },
+          ...Object.fromEntries([400, 404, 405, 422, 500].map(status => [status, { description: 'Erro seguro de entrada.', content: json(error) }])),
+        },
+      } }])),
+      ...Object.fromEntries([
+        ['/calculadora/dados-abertos/ufs', 'UFs do catálogo IBGE', 'Lista sigla, nome e código de todas as UFs; Cache-Control público de 1 hora, como no Java.'],
+        ['/calculadora/dados-abertos/ufs/municipios', 'Municípios por UF', 'siglaUf obrigatória; UF desconhecida retorna lista vazia; cache público de 1 hora.'],
+        ['/calculadora/dados-abertos/ncm', 'Consulta NCM com hierarquia e alíquotas IS', 'ncm (somente dígitos) e data obrigatórios; NCM inexistente na data retorna 404; sinaliza tributadoPeloImpostoSeletivo pelas alíquotas ad valorem/ad rem vigentes e emite x-warning-dados-simulados quando tributado a partir de 2027-01-01.'],
+        ['/calculadora/dados-abertos/ncm/vigentes', 'NCMs completos vigentes', 'data obrigatória; somente códigos de 8 dígitos vigentes, ordenados; cache público de 1 hora.'],
+        ['/calculadora/dados-abertos/nbs', 'Consulta NBS com hierarquia e alíquota IS', 'nbs (somente dígitos) e data obrigatórios; NBS inexistente na data retorna 404; mesma política de warning do NCM.'],
+        ['/calculadora/dados-abertos/nbs/lista', 'NBS completas vigentes', 'data obrigatória; somente códigos de 9 dígitos vigentes, ordenados.'],
+        ['/calculadora/dados-abertos/nbs-aplicaveis', 'NBS aplicáveis por cClassTrib', 'cClassTrib e data obrigatórios; classificação inexistente para CBS/IBS retorna 404; nomenclatura sem NBS retorna vazio; sem vínculo registrado retorna todas as NBS; com vínculos, exclui exceções vigentes.'],
+      ].map(([path, summary, detalhe]) => [path, { get: {
+        summary, security: [], 'x-agent-level': 'public', 'x-human-usable': true,
+        description: `Consulta de dados abertos portada do DadosAbertosService Java sobre o catálogo Flyway versionado. ${detalhe} Arrays preservam o contrato Java sem nest_step; objetos únicos o incluem.`,
         responses: {
           '200': { description: 'Resultado da consulta.', content: json({ anyOf: [{ type: 'array', items: { type: 'object' } }, { type: 'object' }] }) },
           ...Object.fromEntries([400, 404, 405, 422, 500].map(status => [status, { description: 'Erro seguro de entrada.', content: json(error) }])),
