@@ -56,6 +56,13 @@ Não armazene dados privados nessa pasta. Sem build, a API funciona e a página 
 - `GET /calculadora/dados-abertos/nbs?nbs=&data=`
 - `GET /calculadora/dados-abertos/nbs/lista?data=`
 - `GET /calculadora/dados-abertos/nbs-aplicaveis?cClassTrib=&data=`
+- `GET /calculadora/dados-abertos/situacoes-tributarias/{cbs-ibs,is}?siglaDfe=&data=`
+- `GET /calculadora/dados-abertos/situacoes-tributarias/imposto-seletivo?data=`
+- `GET /calculadora/dados-abertos/classificacoes-tributarias/{cbs-ibs,imposto-seletivo}?data=`
+- `GET /calculadora/dados-abertos/classificacoes-tributarias/{cbs-ibs,is}/class-trib/{cClassTrib}?data=`
+- `GET /calculadora/dados-abertos/classificacoes-tributarias/{cbs-ibs,imposto-seletivo}/{cst}?data=`
+- `GET /calculadora/dados-abertos/classificacoes-tributarias/cbs-ibs/{siglaDfe}/{cClassTrib}?data=`
+- `GET /calculadora/dados-abertos/classificacoes-tributarias/{idSituacaoTributaria}?data=` (legado)
 - `GET /health`, `/openapi.json`, `/swagger` e `/redoc`
 
 Os cálculos reproduzem as somas, deduções e vigências de
@@ -238,6 +245,41 @@ vínculo e a alíquota do prefixo mais longo prevalece. O catálogo
 `scripts/gerar-catalogo-flyway.mjs` (NCM 15.162, NBS 1.237, vínculos
 NBS_APLICAVEL 118 e alíquotas do banco de homologação).
 
+## Sétimo pacote: situações e classificações tributárias
+
+Consultas de CST e `cClassTrib` do `DadosAbertosService` Java, transcritas das
+queries nativas de `TratamentoClassificacaoRepository`,
+`TipoDfeClassificacaoRepository` e `SituacaoTributariaRepository`:
+
+- `situacoes-tributarias/cbs-ibs` e `/is`: árvore CST → classificações,
+  filtrável por `siglaDfe` em qualquer grafia (`nf-e `, `NFE`, `NF-e`); sigla
+  desconhecida → 422 `SIGLA_DFE_NAO_ENCONTRADA`; IS fora de NF-e/NFC-e → `[]`;
+  cache público de 1 hora;
+- `situacoes-tributarias/imposto-seletivo`: lista plana `{id, codigo, descricao}`;
+- `classificacoes-tributarias/cbs-ibs` e `/imposto-seletivo`: tratamento,
+  créditos, crédito da operação antecedente e percentuais de redução por
+  tributo; IS emite `x-warning-dados-simulados=1` a partir de 2027;
+- `.../{cbs-ibs,is}/class-trib/{cClassTrib}`: detalhe (CBS/IBS inclui
+  `tipoReceitaBrutaSimplesNacional`); inexistente → 404
+  `CLASSIFICACAO_NAO_ENCONTRADA` com a mensagem Java;
+- `.../{cbs-ibs,imposto-seletivo}/{cst}` e o legado `/{idSituacaoTributaria}`;
+- `.../cbs-ibs/{siglaDfe}/{cClassTrib}`: validade para o DF-e e grupos exigidos;
+  a classificação é buscada antes da sigla (404 precede 422), como no Java.
+
+Cada consulta avalia exatamente as vigências da query original — por exemplo,
+a árvore sem `siglaDfe` não filtra a vigência da classificação, e a lista CBS/IBS
+não filtra a da situação. Peculiaridades Java preservadas: `dataAtualizacao` é
+omitida nas consultas de IS (o Java lê um indicador inteiro nesse índice) e
+booleanos primitivos são sempre publicados. A paridade foi verificada por um
+oráculo diferencial que executa as queries Java extraídas dos repositórios sobre
+o replay Flyway: **7.252 casos sem divergência**, incluindo ordem dos campos.
+
+O roteamento de dados abertos fica em `src/http/dados-abertos-rotas.js` (rotas
+estáticas e paramétricas, precedência de literais do Spring, segmentos Java
+ainda não portados → 404). O catálogo `src/data/classificacoes-catalogo.js` é
+gerado pelo mesmo script Flyway (classificações 202, situações 25, tratamentos
+43, percentuais de redução 519, vínculos DF-e 419, tipos DF-e 18).
+
 ## Arquitetura e portabilidade
 
 - `src/domain/`: regras determinísticas e estratégias por tipo de cálculo;
@@ -300,6 +342,8 @@ Siga os documentos do monorepo:
 
 | Data | Versão | Descrição |
 |---|---|---|
+| 2026-12-01 | 0.8.0 | Situações e classificações tributárias (CST/cClassTrib, validade por DF-e) com oráculo diferencial; rotas de dados abertos extraídas; RTC-025 e RTC-026 validados |
+| 2026-11-30 | 0.7.0 | Dados abertos de localidades e nomenclaturas NCM/NBS; RTC-023 validado |
 | 2026-11-29 | 0.6.0 | Serviços de apoio NFS-e (base simples, validador de indicador e consultas de catálogo Flyway); RTC-021 validado |
 | 2026-11-29 | 0.5.0 | Pedágio por trechos com rateio de maior resto e catálogos IBGE/alíquota |
 | 2026-11-29 | 0.4.0 | Base unificada NFS-e com Simples Nacional, documentos e locação 99.03 |

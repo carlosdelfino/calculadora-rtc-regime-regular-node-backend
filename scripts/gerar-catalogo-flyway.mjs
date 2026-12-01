@@ -119,3 +119,38 @@ writeFileSync(DESTINO_ABERTOS, `${cabecalho('Catálogo de dados abertos (localid
 ${corpoAbertos}
 `);
 console.log('gerado', DESTINO_ABERTOS, Object.fromEntries(Object.entries(catalogoDadosAbertos).map(([k, v]) => [k, v.length])));
+
+/*
+ * Tabelas brutas das consultas de situações/classificações tributárias. As
+ * junções ficam no serviço para preservar a vigência avaliada por data, como
+ * nas queries nativas do TratamentoClassificacaoRepository e do
+ * TipoDfeClassificacaoRepository; a ordem por ID reproduz a ordem física.
+ */
+const catalogoClassificacoes = {
+  situacoes: linhas(db, `SELECT SITR_ID, SITR_CD, SITR_DESCRICAO, SITR_INICIO_VIGENCIA, SITR_FIM_VIGENCIA,
+    SITR_IND_GIBSCBS, SITR_IND_GRED, SITR_IND_GDIF FROM SITUACAO_TRIBUTARIA ORDER BY SITR_ID`),
+  classificacoes: linhas(db, `SELECT CLTR_ID, CLTR_CD, CLTR_DESCRICAO, CLTR_SITR_ID, CLTR_TIPO_ALIQUOTA, CLTR_NOMENCLATURA,
+    CLTR_IN_APROPRIACAO_CREDITOS_ADQUIRENTES_CBS, CLTR_IN_APROPRIACAO_CREDITOS_ADQUIRENTES_IBS,
+    CLTR_IN_CREDITO_PRESUMIDO_FORNECEDOR, CLTR_IN_CREDITO_PRESUMIDO_ADQUIRENTE, CLTR_CREDITO_OPERACAO_ANTECEDENTE,
+    CLTR_INICIO_VIGENCIA, CLTR_FIM_VIGENCIA, CLTR_IND_GCREDPRESOPER, CLTR_DATA_ATUALIZACAO, CLTR_TPRBSN
+    FROM CLASSIFICACAO_TRIBUTARIA ORDER BY CLTR_ID`),
+  tratamentosClassificacao: linhas(db, `SELECT TRCL_CLTR_ID, TRCL_TRTR_ID, TRCL_INICIO_VIGENCIA, TRCL_FIM_VIGENCIA
+    FROM TRATAMENTO_CLASSIFICACAO ORDER BY TRCL_ID`),
+  tratamentos: linhas(db, `SELECT TRTR_ID, TRTR_DESCRICAO, TRTR_IN_INCOMPATIVEL_COM_SUSPENSAO, TRTR_IN_EXIGE_GRUPO_DESONERACAO,
+    TRTR_IN_POSSUI_PERCENTUAL_REDUCAO, TRTR_INICIO_VIGENCIA, TRTR_FIM_VIGENCIA FROM TRATAMENTO_TRIBUTARIO ORDER BY TRTR_ID`),
+  tributosSituacao: linhas(db, `SELECT TRST_SITR_ID, TRST_TBTO_ID, TRST_INICIO_VIGENCIA, TRST_FIM_VIGENCIA
+    FROM TRIBUTO_SITUACAO_TRIBUTARIA ORDER BY TRST_ID`),
+  tributos: linhas(db, 'SELECT TBTO_ID, TBTO_SIGLA, TBTO_INICIO_VIGENCIA, TBTO_FIM_VIGENCIA FROM TRIBUTO ORDER BY TBTO_ID'),
+  percentuaisReducao: linhas(db, `SELECT PERE_CLTR_ID, PERE_TBTO_ID, PERE_VALOR, PERE_INICIO_VIGENCIA, PERE_FIM_VIGENCIA
+    FROM PERCENTUAL_REDUCAO ORDER BY PERE_ID`),
+  tiposDfeClassificacao: linhas(db, `SELECT TDCL_CLTR_ID, TDCL_TPDF_ID, TDCL_INICIO_VIGENCIA, TDCL_FIM_VIGENCIA
+    FROM TIPO_DFE_CLASSIFICACAO ORDER BY TDCL_ID`),
+  tiposDfe: linhas(db, 'SELECT TPDF_ID, TPDF_SIGLA, TPDF_DESCRICAO, TPDF_TIPO FROM TIPO_DFE ORDER BY TPDF_ID'),
+};
+
+const DESTINO_CLASSIFICACOES = resolve('src/data/classificacoes-catalogo.js');
+writeFileSync(DESTINO_CLASSIFICACOES, `${cabecalho('Catálogo de situações e classificações tributárias (dados abertos)')}
+
+${Object.entries(catalogoClassificacoes).map(([nome, dados]) => `export const ${nome} = Object.freeze(${JSON.stringify(dados)});`).join('\n\n')}
+`);
+console.log('gerado', DESTINO_CLASSIFICACOES, Object.fromEntries(Object.entries(catalogoClassificacoes).map(([k, v]) => [k, v.length])));

@@ -8,6 +8,7 @@
  * WhatsApp: +55 (85) 98520-5490
  */
 import { ValidationError } from './validation-error.js';
+import { dataReferencia as dataOcorrencia, vigente } from './data-referencia.js';
 import {
   ufs, municipios, nbsDescricoes, ncms, nbsAplicaveis, excecoesNbsAplicavel,
   classificacoesCbsIbs, aliquotasAdValorem, aliquotasAdValoremProduto,
@@ -17,22 +18,6 @@ import {
 
 const TRIBUTO_IMPOSTO_SELETIVO = 1;
 const DATA_LIMITE_DADOS_SIMULADOS = '2027-01-01';
-const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
-const vigente = (inicio, fim, data) => inicio <= data && (fim === null || fim >= data);
-
-/**
- * Valida uma data ISO AAAA-MM-DD real (dia/mês coerentes com o calendário).
- * @param {string} valor Data textual informada pelo cliente.
- * @param {string} field Identificador seguro do parâmetro no contrato.
- * @returns {string} A mesma data, pronta para comparação lexical de vigência.
- * @throws {ValidationError} Formato inválido ou data inexistente (422).
- */
-function dataOcorrencia(valor, field) {
-  if (typeof valor !== 'string' || !DATA_ISO.test(valor) || Number.isNaN(Date.parse(`${valor}T00:00:00Z`)) || new Date(`${valor}T00:00:00Z`).toISOString().slice(0, 10) !== valor) {
-    throw new ValidationError('Informe a data no formato AAAA-MM-DD.', [{ field }]);
-  }
-  return valor;
-}
 
 /** Replica o LTRIM(RTRIM(descricao, ' '), ' -') do repositório Java. */
 const descricaoNivel = descricao => descricao.replace(/ +$/, '').replace(/^[- ]+/, '');

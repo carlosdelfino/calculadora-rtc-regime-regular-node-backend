@@ -11,6 +11,7 @@ import { BaseUnificadaNfseService } from '../domain/base-unificada-nfse.js';
 import { PedagioService } from '../domain/pedagio.js';
 import { NfseApoioService } from '../domain/nfse-apoio.js';
 import { DadosAbertosService } from '../domain/dados-abertos.js';
+import { ClassificacoesTributariasService } from '../domain/classificacoes-tributarias.js';
 
 /**
  * Factory sem estado para a composição de serviços substituíveis.
@@ -69,5 +70,14 @@ export class ServiceFactory {
    */
   static createDadosAbertos() {
     return new DadosAbertosService();
+  }
+
+  /**
+   * Constrói o serviço de situações e classificações tributárias com o catálogo Flyway embarcado.
+   * Isola CST, cClassTrib e validade por DF-e das consultas de nomenclatura.
+   * @returns {ClassificacoesTributariasService} Serviço imutável de consultas de dados abertos.
+   */
+  static createClassificacoesTributarias() {
+    return new ClassificacoesTributariasService();
   }
 }

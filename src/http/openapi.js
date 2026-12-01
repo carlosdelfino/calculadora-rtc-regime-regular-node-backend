@@ -15,14 +15,15 @@ import { calculationKinds } from '../domain/base-calculo.js';
  * @param {import('../domain/base-unificada-nfse.js').BaseUnificadaNfseService} nfseService Serviço NFS-e da Factory.
  * @param {import('../domain/pedagio.js').PedagioService} pedagioService Serviço de pedágio da Factory.
  * @param {import('../domain/nfse-apoio.js').NfseApoioService} nfseApoioService Serviço de apoio NFS-e da Factory.
+ * @param {import('../domain/classificacoes-tributarias.js').ClassificacoesTributariasService} classificacoesService Serviço de classificações da Factory.
  * @returns {object} Documento OpenAPI 3.1 serializável.
  */
-export function createOpenApi(service, unifiedService, nfseService, pedagioService, nfseApoioService, dadosAbertosService) {
+export function createOpenApi(service, unifiedService, nfseService, pedagioService, nfseApoioService, classificacoesService) {
   const decimal = { oneOf: [{ type: 'string', pattern: '^\\d{1,18}(\\.\\d{1,12})?$', example: '105.00' }, { type: 'number', minimum: 0 }], description: 'Reais. Prefira string para preservar precisão; até 18 inteiros e 12 decimais. Omitido equivale a zero.' };
   const error = { type: 'object', required: ['error', 'nest_step'], properties: { error: { type: 'object', required: ['code', 'message', 'details'], properties: { code: { type: 'string' }, message: { type: 'string' }, details: { type: 'array', items: { type: 'object', properties: { field: { type: 'string' } } } } } }, nest_step: { type: 'string' } } };
   const json = schema => ({ 'application/json': { schema } });
   return {
-    openapi: '3.1.0', info: { title: 'RTC — Bases de cálculo (migração parcial)', version: '0.6.0', description: 'Homologação. Port de BaseCalculoService, BaseCalculoUnificadaService, BaseCalculoUnificadaNfseService, PedagioService e NfseService (apoio) Java, não calcula tributos finais. Acesso público: sem autenticação, nível de agente público, utilizável por humanos. Valores retornados como strings decimais exatas; contrato não é substituto integral do Java.' },
+    openapi: '3.1.0', info: { title: 'RTC — Bases de cálculo (migração parcial)', version: '0.8.0', description: 'Homologação. Port de BaseCalculoService, BaseCalculoUnificadaService, BaseCalculoUnificadaNfseService, PedagioService, NfseService (apoio) e DadosAbertosService (localidades, nomenclaturas, situações e classificações tributárias) Java, não calcula tributos finais. Acesso público: sem autenticação, nível de agente público, utilizável por humanos. Valores retornados como strings decimais exatas; contrato não é substituto integral do Java.' },
     paths: { ...Object.fromEntries(calculationKinds.map(kind => {
       const definition = service.describe(kind);
       return [`/calculadora/base-calculo/${kind}`, { post: {
@@ -160,8 +161,58 @@ export function createOpenApi(service, unifiedService, nfseService, pedagioServi
           ...Object.fromEntries([400, 404, 405, 422, 500].map(status => [status, { description: 'Erro seguro de entrada.', content: json(error) }])),
         },
       } }])),
+      ...classificacoesPaths(classificacoesService, json, error),
     },
   };
+}
+
+/**
+ * Documenta as consultas de situações e classificações tributárias.
+ * Mantém os parâmetros de caminho, cache e avisos alinhados ao resolvedor de rotas.
+ * @param {import('../domain/classificacoes-tributarias.js').ClassificacoesTributariasService} classificacoesService Serviço da Factory.
+ * @param {function(object): object} json Envelope application/json.
+ * @param {object} error Esquema de erro seguro.
+ * @returns {object} Paths OpenAPI das operações.
+ */
+function classificacoesPaths(classificacoesService, json, error) {
+  const { siglasDfe, dfeImpostoSeletivo } = classificacoesService.describe();
+  const data = { name: 'data', in: 'query', required: true, schema: { type: 'string', format: 'date', example: '2027-01-01' }, description: 'Data de referência das vigências (AAAA-MM-DD).' };
+  const sigla = { name: 'siglaDfe', in: 'query', required: false, schema: { type: 'string', example: 'NF-e' }, description: `Sigla em qualquer formato, normalizada sem espaços, hífens e sublinhados; deve coincidir com ${siglasDfe.join(', ')}. Desconhecida retorna 422 SIGLA_DFE_NAO_ENCONTRADA.` };
+  const caminho = (name, example, description) => ({ name, in: 'path', required: true, schema: { type: 'string', example }, description });
+  const cClassTrib = caminho('cClassTrib', '000001', 'Código da classificação tributária.');
+  const cst = caminho('cst', '000', 'Código da situação tributária; CST desconhecido retorna lista vazia.');
+  const classificacao = { type: 'object', description: 'ClassificacaoTributariaDadosAbertosOutput; nulos omitidos e booleanos sempre presentes, como no Jackson.', properties: {
+    codigo: { type: 'string' }, descricao: { type: 'string' }, tipoAliquota: { type: 'string' }, nomenclatura: { type: 'string' }, descricaoTratamentoTributario: { type: 'string' },
+    ...Object.fromEntries(['incompativelComSuspensao', 'exigeGrupoDesoneracao', 'possuiPercentualReducao', 'indicaApropriacaoCreditoAdquirenteCbs', 'indicaApropriacaoCreditoAdquirenteIbs', 'indicaCreditoPresumidoFornecedor', 'indicaCreditoPresumidoAdquirente'].map(f => [f, { type: 'boolean' }])),
+    creditoOperacaoAntecedente: { type: 'string' }, percentualReducaoCbs: { type: 'number' }, percentualReducaoIbsUf: { type: 'number' }, percentualReducaoIbsMun: { type: 'number' },
+    tipoReceitaBrutaSimplesNacional: { type: 'integer', description: 'Somente na consulta CBS/IBS por código.' },
+    tiposDfeClassificacao: { type: 'array', items: { type: 'object', properties: { tipo: { type: 'integer' }, sigla: { type: 'string' }, descricao: { type: 'string' } } } },
+    dataAtualizacao: { type: 'string', format: 'date' },
+  } };
+  const aninhado = { type: 'array', items: { type: 'object', properties: { id: { type: 'integer' }, codigo: { type: 'string' }, descricao: { type: 'string' }, classificacoesTributarias: { type: 'array', items: { type: 'object', properties: { codigo: { type: 'string' }, descricao: { type: 'string' } } } } } } };
+  const cache = { 'cache-control': { description: 'public, max-age=3600, como no Java.', schema: { type: 'string' } } };
+  const operacoes = [
+    ['/calculadora/dados-abertos/situacoes-tributarias/cbs-ibs', 'CSTs CBS/IBS com classificações', 'Sem siglaDfe, a vigência considerada é apenas a do vínculo tributo/CST (a da classificação não é filtrada, como no Java); com siglaDfe, apenas classificações com vínculo de DF-e vigente.', [sigla, data], aninhado, cache],
+    ['/calculadora/dados-abertos/situacoes-tributarias/is', 'CSTs do Imposto Seletivo com classificações', `siglaDfe fora de ${dfeImpostoSeletivo.join('/')} retorna lista vazia.`, [sigla, data], aninhado, cache],
+    ['/calculadora/dados-abertos/situacoes-tributarias/imposto-seletivo', 'Situações tributárias do Imposto Seletivo', 'Lista {id, codigo, descricao} com vínculo IS vigente.', [data], { type: 'array', items: { type: 'object' } }],
+    ['/calculadora/dados-abertos/classificacoes-tributarias/cbs-ibs', 'Classificações CBS/IBS vigentes', 'Inclui créditos, crédito da operação antecedente e percentuais de redução por tributo, ordenadas por código.', [data], { type: 'array', items: classificacao }],
+    ['/calculadora/dados-abertos/classificacoes-tributarias/cbs-ibs/class-trib/{cClassTrib}', 'Classificação CBS/IBS por código', 'Acrescenta tipoReceitaBrutaSimplesNacional; inexistente na data retorna 404 CLASSIFICACAO_NAO_ENCONTRADA.', [cClassTrib, data], classificacao],
+    ['/calculadora/dados-abertos/classificacoes-tributarias/imposto-seletivo', 'Classificações do Imposto Seletivo vigentes', 'Emite x-warning-dados-simulados=1 a partir de 2027-01-01. dataAtualizacao é omitida, como no Java (o índice lido é um indicador inteiro).', [data], { type: 'array', items: classificacao }, { 'x-warning-dados-simulados': { description: '1 (CASO_GERAL) a partir de 2027-01-01.', schema: { type: 'integer' } } }],
+    ['/calculadora/dados-abertos/classificacoes-tributarias/is/class-trib/{cClassTrib}', 'Classificação do Imposto Seletivo por código', 'Inexistente na data retorna 404 CLASSIFICACAO_NAO_ENCONTRADA.', [cClassTrib, data], classificacao],
+    ['/calculadora/dados-abertos/classificacoes-tributarias/cbs-ibs/{cst}', 'Classificações CBS/IBS por CST', 'Exige vínculo vigente do CST com CBS, IBSUF ou IBSMun.', [cst, data], { type: 'array', items: classificacao }],
+    ['/calculadora/dados-abertos/classificacoes-tributarias/imposto-seletivo/{cst}', 'Classificações do IS por CST', 'Exige vínculo vigente do CST com o IS.', [cst, data], { type: 'array', items: classificacao }],
+    ['/calculadora/dados-abertos/classificacoes-tributarias/cbs-ibs/{siglaDfe}/{cClassTrib}', 'Validade da classificação para um DF-e', 'Classificação inexistente retorna 404 antes da validação da sigla (422), como no Java. Retorna validoParaSiglaDfeInformado e os grupos exigidos no documento.', [caminho('siglaDfe', 'NFSe', 'Sigla do DF-e em qualquer formato.'), cClassTrib, data], { type: 'object', properties: { siglaDfeInformado: { type: 'string' }, validoParaSiglaDfeInformado: { type: 'boolean' }, nomenclatura: { type: 'string' }, exigeGrupoTributacaoRegular: { type: 'boolean' }, permiteDiferimento: { type: 'boolean' }, possibilidadeCreditoPresumido: { type: 'boolean' }, exigeGrupoIbsCbs: { type: 'boolean' }, nest_step: { type: 'string' } } }],
+    ['/calculadora/dados-abertos/classificacoes-tributarias/{idSituacaoTributaria}', 'Classificações por ID de situação (legado)', 'Descontinuado no Java desde 2026-01-13; prefira os endpoints cbs-ibs e imposto-seletivo. ID não numérico retorna 422.', [caminho('idSituacaoTributaria', '1', 'ID numérico da situação tributária.'), data], { type: 'array', items: classificacao }, undefined, true],
+  ];
+  return Object.fromEntries(operacoes.map(([path, summary, detalhe, parameters, schema, headers, deprecated]) => [path, { get: {
+    summary, security: [], 'x-agent-level': 'public', 'x-human-usable': true, ...(deprecated ? { deprecated: true } : {}),
+    description: `Port de DadosAbertosService (situações e classificações tributárias) sobre o catálogo Flyway versionado. ${detalhe} Arrays preservam o contrato Java sem nest_step; objetos únicos o incluem.`,
+    parameters,
+    responses: {
+      '200': { description: 'Resultado da consulta.', ...(headers ? { headers } : {}), content: json(schema) },
+      ...Object.fromEntries([400, 404, 405, 422, 500].map(status => [status, { description: 'Erro seguro de entrada.', content: json(error) }])),
+    },
+  } }]));
 }
 
 /**
