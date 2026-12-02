@@ -63,6 +63,21 @@ Não armazene dados privados nessa pasta. Sem build, a API funciona e a página 
 - `GET /calculadora/dados-abertos/classificacoes-tributarias/{cbs-ibs,imposto-seletivo}/{cst}?data=`
 - `GET /calculadora/dados-abertos/classificacoes-tributarias/cbs-ibs/{siglaDfe}/{cClassTrib}?data=`
 - `GET /calculadora/dados-abertos/classificacoes-tributarias/{idSituacaoTributaria}?data=` (legado)
+- `GET /calculadora/dados-abertos/classificacoes-tributarias/cbs-ibs/por-atores?data=&fornecedor=&adquirente=&siglaDfe=`
+- `GET /calculadora/dados-abertos/classificacoes-tributarias/nbs?nbs=&data=`
+- `GET /calculadora/dados-abertos/classificacoes-tributarias/nbs-aplicavel?cClassTrib=&nbs=&dataOcorrenciaFatoGerador=`
+- `GET /calculadora/dados-abertos/classificacoes-tributarias/ncm-aplicavel?cClassTrib=&ncm=&dataOcorrenciaFatoGerador=`
+- `GET /calculadora/dados-abertos/fundamentacoes-legais?data=`
+- `GET /calculadora/dados-abertos/aliquota-uniao?data=`
+- `GET /calculadora/dados-abertos/aliquota-uf?codigoUf=&data=`
+- `GET /calculadora/dados-abertos/aliquota-municipio?codigoMunicipio=&data=`
+- `GET /calculadora/dados-abertos/dfe/grupos[?data=]`
+- `GET /calculadora/dados-abertos/ator/grupos?data=&papel=`
+- `GET /calculadora/dados-abertos/nomenclatura/{siglaDfe}/{cClassTrib}?data=`
+- `GET /calculadora/dados-abertos/redutores-compra-governamental`
+- `GET /calculadora/dados-abertos/transferencias-cbs`
+- `GET /calculadora/dados-abertos/transferencias-ibs`
+- `GET /calculadora/dados-abertos/versao`
 - `GET /health`, `/openapi.json`, `/swagger` e `/redoc`
 
 Os cálculos reproduzem as somas, deduções e vigências de
@@ -280,6 +295,45 @@ ainda não portados → 404). O catálogo `src/data/classificacoes-catalogo.js` 
 gerado pelo mesmo script Flyway (classificações 202, situações 25, tratamentos
 43, percentuais de redução 519, vínculos DF-e 419, tipos DF-e 18).
 
+## Oitavo pacote: dados abertos auxiliares (fim do controller Java)
+
+Completa o `DadosAbertosController` Java, via
+`src/domain/dados-abertos-auxiliares.js` sobre os mesmos catálogos Flyway:
+
+- `fundamentacoes-legais`: vínculos `FUNDAMENTACAO_CLASSIFICACAO` vigentes
+  ordenados por cClassTrib, excluindo os do Imposto Seletivo;
+- `aliquota-uniao`/`aliquota-uf`/`aliquota-municipio`: `ALIQUOTA_REFERENCIA`
+  vigente (tributos 2, 3, 4) com LEFT JOIN da `ALIQUOTA_PADRAO` do ente —
+  vazia na homologação, então `aliquotaPropria`/`formaAplicacao` são omitidos,
+  como no `@JsonInclude(NON_NULL)` do Java; `codigoUf`/`codigoMunicipio`
+  obrigatórios (422), não numérico (400) e sem referência (404);
+- `dfe/grupos`: tipos vigentes por grupo vigente na ordem
+  `GRDF_ID, TPDF_ID`, com flags SQLite convertidas a booleano;
+- `ator/grupos`: atores por grupo na ordem `GRAT_ORDEM, ATOR_ORDEM`; `papel`
+  opcional filtra por vínculo vigente em `ATOR_CLASSIFICACAO` (papel fora do
+  enum → 400);
+- `nomenclatura/{siglaDfe}/{cClassTrib}`: `SEM`, `NCM`, `NBS`, `MISTO` ou
+  `EXCECAO_NCM`/`EXCECAO_NBS` das classificações especiais 200038/515001;
+  classificação inexistente (404) precede sigla inválida (422), como no Java;
+- `classificacoes-tributarias/nbs`: cClassTrib com vínculo vigente sem
+  exceção mais classificações de serviço sem nenhum vínculo;
+- `classificacoes-tributarias/nbs-aplicavel` e `ncm-aplicavel`: tabela-verdade
+  A/E/S do Java — sem vínculo aplicável a qualquer código (NBS 9 dígitos,
+  NCM 8); formato inválido → 422, inexistente → `valido: false` com 200;
+- `classificacoes-tributarias/cbs-ibs/por-atores`: `fornecedor`, `adquirente`
+  e `siglaDfe` opcionais; classificação sem vínculo vigente no papel admite
+  qualquer ator, como no `ATCL_ID IS NULL` do Java;
+- `redutores-compra-governamental`, `transferencias-cbs`: histórico completo;
+  `transferencias-ibs`: os dois registros fixos do Java (0% em 2026, 100%
+  a partir de 2027);
+- `versao`: última linha de `VERSAO_BASE_DADO` + versão do app e ambiente
+  (`local` é publicado como `online`, via `RTC_AMBIENTE`).
+
+Grupos de DF-e, atores, validadores e cronogramas usam `Cache-Control:
+public, max-age=3600`, como no Java. O oráculo diferencial (queries Java no
+replay SQLite × serviço Node, 54 casos sobre 6 datas) convergiu sem
+divergência e flagrou um defeito real de ordenação por grupo, já corrigido.
+
 ## Arquitetura e portabilidade
 
 - `src/domain/`: regras determinísticas e estratégias por tipo de cálculo;
@@ -342,6 +396,7 @@ Siga os documentos do monorepo:
 
 | Data | Versão | Descrição |
 |---|---|---|
+| 2026-12-02 | 0.9.0 | Dados abertos auxiliares completam o controller Java (fundamentações, alíquota por ente, grupos DF-e/atores, nomenclatura, validadores NBS/NCM, por-atores, redutores, transferências e versão); RTC-028 validado |
 | 2026-12-01 | 0.8.0 | Situações e classificações tributárias (CST/cClassTrib, validade por DF-e) com oráculo diferencial; rotas de dados abertos extraídas; RTC-025 e RTC-026 validados |
 | 2026-11-30 | 0.7.0 | Dados abertos de localidades e nomenclaturas NCM/NBS; RTC-023 validado |
 | 2026-11-29 | 0.6.0 | Serviços de apoio NFS-e (base simples, validador de indicador e consultas de catálogo Flyway); RTC-021 validado |

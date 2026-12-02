@@ -67,6 +67,7 @@ export class ClassificacoesTributariasService {
     this.tiposDfe = indexar(catalogo.tiposDfe, ([id, sigla, descricao, tipo]) => ({ id, sigla, descricao, tipo }));
     this.vinculosDfe = catalogo.tiposDfeClassificacao.map(([classificacao, tipoDfe, inicio, fim]) => ({ classificacao, tipoDfe, inicio, fim }));
     this.vinculosDfePorClassificacao = agrupar(this.vinculosDfe, 'classificacao');
+    this.atoresClassificacao = (catalogo.atorClassificacao ?? []).map(([classificacao, ator, papel, inicio, fim]) => ({ classificacao, ator, papel, inicio, fim }));
   }
 
   /** Descreve os recursos expostos para o OpenAPI. */
@@ -237,6 +238,57 @@ export class ClassificacoesTributariasService {
       possibilidadeCreditoPresumido: classificacao.gCredPresOper === 1,
       exigeGrupoIbsCbs: situacao.gIbsCbs === 1,
     });
+  }
+
+  /**
+   * ClassificacaoTributariaRepository.listarCodigosClassificacoesPorAtores:
+   * classificação vigente sem vínculo vigente no papel admite qualquer ator;
+   * com vínculos, exige o ator informado. Filtros informados compõem E lógico;
+   * siglaDfe apenas filtra (sigla desconhecida resulta em lista vazia).
+   * @param {string} data Data AAAA-MM-DD.
+   * @param {object} [filtros] {fornecedor, adquirente} ids numéricos e siglaDfe em qualquer formato.
+   * @returns {object[]} Mesma saída de consultarClassificacoesCbsIbs, filtrada pelos códigos admitidos.
+   * @throws {ValidationError} fornecedor/adquirente não numéricos (400), data inválida (422).
+   */
+  consultarClassificacoesCbsIbsPorAtores(data, { fornecedor, adquirente, siglaDfe } = {}) {
+    const dataRef = dataReferencia(data);
+    const idFornecedor = this.#idAtor(fornecedor, 'fornecedor');
+    const idAdquirente = this.#idAtor(adquirente, 'adquirente');
+    if (idFornecedor === null && idAdquirente === null && (siglaDfe === undefined || siglaDfe === null || siglaDfe.trim() === '')) {
+      return this.consultarClassificacoesCbsIbs(dataRef);
+    }
+    const chaveDfe = siglaDfe === undefined || siglaDfe === null || siglaDfe.trim() === '' ? null : normalizarSiglaDfe(siglaDfe);
+    const atoresVigentes = papel => id => this.atoresClassificacao
+      .filter(a => a.classificacao === id && a.papel === papel && vigente(a.inicio, a.fim, dataRef));
+    const admitido = classificacao => {
+      if (idFornecedor !== null) {
+        const vinculos = atoresVigentes('Fornecedor')(classificacao.id);
+        if (vinculos.length > 0 && !vinculos.some(a => a.ator === idFornecedor)) return false;
+      }
+      if (idAdquirente !== null) {
+        const vinculos = atoresVigentes('Adquirente')(classificacao.id);
+        if (vinculos.length > 0 && !vinculos.some(a => a.ator === idAdquirente)) return false;
+      }
+      if (chaveDfe !== null) {
+        const temDfe = (this.vinculosDfePorClassificacao.get(classificacao.id) ?? [])
+          .filter(v => vigente(v.inicio, v.fim, dataRef) && this.tiposDfe.has(v.tipoDfe))
+          .some(v => normalizarSiglaSql(this.tiposDfe.get(v.tipoDfe).sigla) === chaveDfe);
+        if (!temDfe) return false;
+      }
+      return true;
+    };
+    const codigos = new Set(this.classificacoes
+      .filter(c => vigente(c.inicio, c.fim, dataRef) && admitido(c))
+      .map(c => c.codigo));
+    return this.consultarClassificacoesCbsIbs(dataRef).filter(c => codigos.has(c.codigo));
+  }
+
+  #idAtor(valor, campo) {
+    if (valor === undefined || valor === null || valor === '') return null;
+    if (!/^\d{1,18}$/.test(String(valor))) {
+      throw new ValidationError(`O parâmetro ${campo} deve ser numérico.`, [{ field: campo }], 400, 'CAMPO_INVALIDO');
+    }
+    return Number(valor);
   }
 
   #siglaDfe(sigla) {

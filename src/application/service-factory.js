@@ -12,6 +12,8 @@ import { PedagioService } from '../domain/pedagio.js';
 import { NfseApoioService } from '../domain/nfse-apoio.js';
 import { DadosAbertosService } from '../domain/dados-abertos.js';
 import { ClassificacoesTributariasService } from '../domain/classificacoes-tributarias.js';
+import { DadosAbertosAuxiliaresService } from '../domain/dados-abertos-auxiliares.js';
+import pacote from '../../package.json' with { type: 'json' };
 
 /**
  * Factory sem estado para a composição de serviços substituíveis.
@@ -79,5 +81,20 @@ export class ServiceFactory {
    */
   static createClassificacoesTributarias() {
     return new ClassificacoesTributariasService();
+  }
+
+  /**
+   * Constrói o serviço de catálogos auxiliares e validadores de dados abertos.
+   * Recebe a versão da aplicação do package.json e o ambiente por variável,
+   * mantendo o contrato de /versao idêntico ao do Java (info.app.version).
+   * @param {object} [deps] {catalogo, classificacoes, versaoApp, ambiente} substituíveis em testes.
+   * @returns {DadosAbertosAuxiliaresService} Serviço imutável de dados abertos auxiliares.
+   */
+  static createDadosAbertosAuxiliares(deps = {}) {
+    return new DadosAbertosAuxiliaresService({
+      versaoApp: pacote.version,
+      ambiente: process.env.RTC_AMBIENTE ?? 'online',
+      ...deps,
+    });
   }
 }

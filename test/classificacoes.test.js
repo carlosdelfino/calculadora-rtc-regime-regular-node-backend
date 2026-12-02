@@ -117,7 +117,7 @@ test('RTC-026 transporte: data obrigatória, métodos, rotas não portadas e Ope
   const head = await get('situacoes-tributarias/is?data=2027-01-01', 'HEAD');
   assert.equal(head.status, 200);
   assert.equal(await head.text(), '');
-  for (const path of ['classificacoes-tributarias/cbs-ibs/por-atores?data=2026-01-01', 'classificacoes-tributarias/nbs?nbs=1&data=2026-01-01', 'classificacoes-tributarias/cbs-ibs/a/b/c']) {
+  for (const path of ['classificacoes-tributarias/cbs-ibs/a/b/c']) {
     assert.equal((await corpo(path, 404)).error.code, 'NOT_FOUND', path);
   }
   const schema = await (await app.fetch(new Request('http://localhost/openapi.json'))).json();
