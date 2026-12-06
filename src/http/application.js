@@ -45,7 +45,7 @@ async function readJson(request) {
  * @param {object} [options] Serviços de mercadorias, unificado e NFS-e, logger estruturado e adaptador opcional de assets.
  * @returns {{fetch: function(Request): Promise<Response>}} Aplicação Fetch portável.
  */
-export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), nfseService = ServiceFactory.createBaseNfse(), pedagioService = ServiceFactory.createPedagio(), nfseApoioService = ServiceFactory.createNfseApoio(), dadosAbertosService = ServiceFactory.createDadosAbertos(), classificacoesService = ServiceFactory.createClassificacoesTributarias(), auxiliaresService = ServiceFactory.createDadosAbertosAuxiliares(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
+export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), nfseService = ServiceFactory.createBaseNfse(), pedagioService = ServiceFactory.createPedagio(), nfseApoioService = ServiceFactory.createNfseApoio(), dadosAbertosService = ServiceFactory.createDadosAbertos(), classificacoesService = ServiceFactory.createClassificacoesTributarias(), auxiliaresService = ServiceFactory.createDadosAbertosAuxiliares(), erroService = ServiceFactory.createErro(), downloadService = ServiceFactory.createDownload(), versaoOfflineService = ServiceFactory.createVersaoOffline(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
   const schema = createOpenApi(service, unifiedService, nfseService, pedagioService, nfseApoioService, classificacoesService);
   const resolverDadosAbertos = criarRotasDadosAbertos({ dadosAbertosService, classificacoesService, auxiliaresService });
   return {
@@ -99,6 +99,24 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
             const result = operacao();
             response = json(Array.isArray(result) ? result : { ...result, nest_step: 'Consulte as regras fiscais antes de utilizar o resultado; apuração de tributos ainda não portada.' });
           }
+        } else if (path === '/calculadora/observabilidade/erros') {
+          if (!['GET', 'HEAD'].includes(request.method)) throw new ValidationError('Use GET neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
+          const codigo = new URL(request.url).searchParams.get('codigo');
+          const encontrado = erroService.buscarPorCodigo(codigo);
+          if (!encontrado) throw new ValidationError('Erro não catalogado.', [], 404, 'NOT_FOUND');
+          response = json({ ...encontrado, nest_step: 'Use título e descrição para orientar a correção da requisição; o catálogo cobre os códigos REG, CAL e VAL do Java.' });
+        } else if (path === '/calculadora/download/url') {
+          if (!['GET', 'HEAD'].includes(request.method)) throw new ValidationError('Use GET neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
+          const { downloadUrl } = downloadService.resolveDownloadUrl(new URL(request.url).searchParams.get('platform') ?? undefined);
+          if (!downloadUrl) {
+            response = new Response(null, { status: 204 });
+          } else {
+            response = json({ downloadUrl, nest_step: 'A URL é a configuração vigente da plataforma; valide o destino antes de distribuir o artefato.' });
+          }
+        } else if (path === '/versao/status') {
+          if (!['GET', 'HEAD'].includes(request.method)) throw new ValidationError('Use GET neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
+          const status = await versaoOfflineService.verificarVersao();
+          response = json({ ...status, nest_step: 'Indicadores falsos significam versão local divergente ou instalação online indisponível; confira a URL remota configurada.' });
         } else if (path.startsWith('/calculadora/dados-abertos/')) {
           if (!['GET', 'HEAD'].includes(request.method)) throw new ValidationError('Use GET neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
           const url = new URL(request.url);
@@ -132,7 +150,10 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
       headers.set('x-content-type-options', 'nosniff');
       headers.set('referrer-policy', 'no-referrer');
       if (!headers.has('cache-control')) headers.set('cache-control', 'no-store');
-      if (response.status === 405) headers.set('allow', path.startsWith('/calculadora/') && !path.startsWith('/calculadora/dados-abertos/') ? 'POST' : 'GET, HEAD');
+      if (response.status === 405) {
+        const soPost = path.startsWith('/calculadora/base-calculo/') || path === '/calculadora/pedagio' || ['/calculadora/nfse/base-calculo', '/calculadora/nfse/indicador-operacao/validate'].includes(path);
+        headers.set('allow', soPost ? 'POST' : 'GET, HEAD');
+      }
       log('info', 'request.completed', { status: response.status, durationMs: Date.now() - started });
       return new Response(request.method === 'HEAD' ? null : response.body, { status: response.status, headers });
     },

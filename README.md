@@ -78,6 +78,9 @@ Não armazene dados privados nessa pasta. Sem build, a API funciona e a página 
 - `GET /calculadora/dados-abertos/transferencias-cbs`
 - `GET /calculadora/dados-abertos/transferencias-ibs`
 - `GET /calculadora/dados-abertos/versao`
+- `GET /calculadora/observabilidade/erros?codigo=`
+- `GET /calculadora/download/url?platform=`
+- `GET /versao/status`
 - `GET /health`, `/openapi.json`, `/swagger` e `/redoc`
 
 Os cálculos reproduzem as somas, deduções e vigências de
@@ -334,6 +337,24 @@ public, max-age=3600`, como no Java. O oráculo diferencial (queries Java no
 replay SQLite × serviço Node, 54 casos sobre 6 datas) convergiu sem
 divergência e flagrou um defeito real de ordenação por grupo, já corrigido.
 
+## Nono pacote: serviços operacionais
+
+Porta o suporte operacional do Java em `src/domain/servicos-operacionais.js`,
+sem acoplamento ao cálculo de tributos:
+
+- `GET /calculadora/observabilidade/erros?codigo=` (`ErroService`): busca no
+  catálogo versionado `src/data/catalogo-erros.js`, extraído dos enums
+  `ProblemType` (REG/CAL e tipos sem código) e `CodigoValidacao` (VAL-001 a
+  VAL-015 e VAL-000). Tipos de problema têm precedência sobre códigos de
+  validação; código desconhecido ou ausente retorna 404;
+- `GET /calculadora/download/url?platform=` (`DownloadService`): plataforma
+  normalizada com trim/minúsculas; desconhecida retorna 404, conhecida sem
+  URL configurada retorna 204 e configurada retorna `{ "downloadUrl" }`;
+- `GET /versao/status` (`VersaoOfflineService`): comparação local × remota
+  com prefixo SemVer `major.minor.patch` tolerante a sufixos, versão e data
+  da base comparadas por igualdade exata; falha remota é absorvida com
+  indicadores `false`, como no perfil offline do Java.
+
 ## Arquitetura e portabilidade
 
 - `src/domain/`: regras determinísticas e estratégias por tipo de cálculo;
@@ -396,6 +417,7 @@ Siga os documentos do monorepo:
 
 | Data | Versão | Descrição |
 |---|---|---|
+| 2026-12-06 | 0.10.0 | Serviços operacionais: catálogo de erros REG/CAL/VAL, URL de download por plataforma e status de versão offline; RTC-030 validado |
 | 2026-12-02 | 0.9.0 | Dados abertos auxiliares completam o controller Java (fundamentações, alíquota por ente, grupos DF-e/atores, nomenclatura, validadores NBS/NCM, por-atores, redutores, transferências e versão); RTC-028 validado |
 | 2026-12-01 | 0.8.0 | Situações e classificações tributárias (CST/cClassTrib, validade por DF-e) com oráculo diferencial; rotas de dados abertos extraídas; RTC-025 e RTC-026 validados |
 | 2026-11-30 | 0.7.0 | Dados abertos de localidades e nomenclaturas NCM/NBS; RTC-023 validado |

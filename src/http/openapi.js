@@ -23,7 +23,7 @@ export function createOpenApi(service, unifiedService, nfseService, pedagioServi
   const error = { type: 'object', required: ['error', 'nest_step'], properties: { error: { type: 'object', required: ['code', 'message', 'details'], properties: { code: { type: 'string' }, message: { type: 'string' }, details: { type: 'array', items: { type: 'object', properties: { field: { type: 'string' } } } } } }, nest_step: { type: 'string' } } };
   const json = schema => ({ 'application/json': { schema } });
   return {
-    openapi: '3.1.0', info: { title: 'RTC — Bases de cálculo (migração parcial)', version: '0.9.0', description: 'Homologação. Port de BaseCalculoService, BaseCalculoUnificadaService, BaseCalculoUnificadaNfseService, PedagioService, NfseService (apoio) e DadosAbertosService (localidades, nomenclaturas, situações e classificações tributárias) Java, não calcula tributos finais. Acesso público: sem autenticação, nível de agente público, utilizável por humanos. Valores retornados como strings decimais exatas; contrato não é substituto integral do Java.' },
+    openapi: '3.1.0', info: { title: 'RTC — Bases de cálculo (migração parcial)', version: '0.10.0', description: 'Homologação. Port de BaseCalculoService, BaseCalculoUnificadaService, BaseCalculoUnificadaNfseService, PedagioService, NfseService (apoio) e DadosAbertosService (localidades, nomenclaturas, situações e classificações tributárias) Java, não calcula tributos finais. Acesso público: sem autenticação, nível de agente público, utilizável por humanos. Valores retornados como strings decimais exatas; contrato não é substituto integral do Java.' },
     paths: { ...Object.fromEntries(calculationKinds.map(kind => {
       const definition = service.describe(kind);
       return [`/calculadora/base-calculo/${kind}`, { post: {
@@ -174,6 +174,20 @@ export function createOpenApi(service, unifiedService, nfseService, pedagioServi
         responses: {
           '200': { description: 'Resultado da consulta.', content: json({ anyOf: [{ type: 'array', items: { type: 'object' } }, { type: 'object' }] }) },
           ...Object.fromEntries([400, 404, 405, 422, 500].map(status => [status, { description: 'Erro seguro de entrada.', content: json(error) }])),
+        },
+      } }])),
+      ...Object.fromEntries([
+        ['/calculadora/observabilidade/erros', 'Descrição de um código de erro catalogado', 'codigo obrigatório; resolve REG/CAL de ProblemType e depois VAL de CodigoValidacao, como o ErroService Java; desconhecido retorna 404.', { name: 'codigo', in: 'query', required: true, schema: { type: 'string', example: 'REG-005' }, description: 'Código do catálogo (REG-###, CAL-### ou VAL-###).' }, { type: 'object', properties: { codigo: { type: 'string' }, titulo: { type: 'string' }, descricao: { type: 'string' }, nest_step: { type: 'string' } } }],
+        ['/calculadora/download/url', 'URL de download por plataforma', 'platform obrigatório (case-insensitive, trim); desconhecida retorna 404 com a lista de disponíveis; plataforma sem URL configurada retorna 204, como o DownloadService Java sobre application.download.platforms (RTC_DOWNLOAD_PLATFORMS); oculto (@Hidden) no OpenAPI Java.', { name: 'platform', in: 'query', required: true, schema: { type: 'string', example: 'windows' }, description: 'Nome da plataforma configurada.' }, { type: 'object', properties: { downloadUrl: { type: 'string', format: 'uri' }, nest_step: { type: 'string' } }, extraResponses: { '204': { description: 'Plataforma existe, mas sem URL configurada.' } } }],
+        ['/versao/status', 'Comparativo de versões local × online', 'Modo offline do Java (VersaoOfflineController): compara versaoApp (por semver), versaoDb e dataVersaoDb locais com o /dados-abertos/versao remoto configurado por RTC_VERSAO_URL; falha remota devolve campos remotos nulos e indicadores falsos, sem propagar o erro.', null, { type: 'object', properties: { aplicacaoAtualizada: { type: 'boolean' }, dbAtualizada: { type: 'boolean' }, dataDbAtualizada: { type: 'boolean' }, versaoAplicacaoLocal: { type: 'string' }, versaoAplicacaoRemota: { type: 'string' }, versaoDbLocal: { type: 'string' }, versaoDbRemota: { type: 'string' }, dataDbLocal: { type: 'string' }, dataDbRemota: { type: 'string' }, nest_step: { type: 'string' } } }],
+      ].map(([path, summary, detalhe, parametro, schema]) => [path, { get: {
+        summary, security: [], 'x-agent-level': 'public', 'x-human-usable': true,
+        description: `Serviço operacional portado do projeto Java (ErroService, DownloadService, VersaoOfflineService). ${detalhe}`,
+        ...(parametro ? { parameters: [parametro] } : {}),
+        responses: {
+          '200': { description: 'Resultado da consulta.', content: json(schema) },
+          ...Object.fromEntries([400, 404, 405, 422, 500].map(status => [status, { description: 'Erro seguro de entrada.', content: json(error) }])),
+          ...(schema.extraResponses ?? {}),
         },
       } }])),
       ...classificacoesPaths(classificacoesService, json, error),

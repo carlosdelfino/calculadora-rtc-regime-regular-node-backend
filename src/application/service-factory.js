@@ -13,6 +13,7 @@ import { NfseApoioService } from '../domain/nfse-apoio.js';
 import { DadosAbertosService } from '../domain/dados-abertos.js';
 import { ClassificacoesTributariasService } from '../domain/classificacoes-tributarias.js';
 import { DadosAbertosAuxiliaresService } from '../domain/dados-abertos-auxiliares.js';
+import { ErroService, DownloadService, VersaoOfflineService } from '../domain/servicos-operacionais.js';
 import pacote from '../../package.json' with { type: 'json' };
 
 /**
@@ -94,6 +95,52 @@ export class ServiceFactory {
     return new DadosAbertosAuxiliaresService({
       versaoApp: pacote.version,
       ambiente: process.env.RTC_AMBIENTE ?? 'online',
+      ...deps,
+    });
+  }
+
+  /**
+   * Constrói o resolvedor do catálogo de erros REG/CAL/VAL.
+   * @returns {ErroService} Serviço sem estado de consulta de erros.
+   */
+  static createErro() {
+    return new ErroService();
+  }
+
+  /**
+   * Constrói o resolvedor de URL de download por plataforma.
+   * O mapa vem de RTC_DOWNLOAD_PLATFORMS (JSON {"nome":"url"}), espelhando
+   * application.download.platforms do Java; vazio quando não configurado.
+   * @param {object} [deps] {plataformas} substituível em testes.
+   * @returns {DownloadService} Serviço sem estado de resolução de plataformas.
+   */
+  static createDownload(deps = {}) {
+    let plataformas = {};
+    try { plataformas = JSON.parse(process.env.RTC_DOWNLOAD_PLATFORMS ?? '{}'); } catch { plataformas = {}; }
+    return new DownloadService({ plataformas, ...deps });
+  }
+
+  /**
+   * Constrói o comparador de versões do modo offline.
+   * A consulta remota usa RTC_VERSAO_URL (padrão: piloto online do Java) com
+   * tempo limite de 10s (read-timeout do Java); local vem do próprio /versao.
+   * @param {object} [deps] {consultarRemota, versaoLocal, versaoApp} substituíveis em testes.
+   * @returns {VersaoOfflineService} Serviço sem estado de comparação de versões.
+   */
+  static createVersaoOffline(deps = {}) {
+    const urlRemota = process.env.RTC_VERSAO_URL ?? 'https://piloto-cbs.tributos.gov.br/servico/calculadora-consumo/api/calculadora/dados-abertos/versao';
+    return new VersaoOfflineService({
+      versaoApp: pacote.version,
+      versaoLocal: () => {
+        const { versaoDb, dataVersaoDb } = ServiceFactory.createDadosAbertosAuxiliares().consultarVersao();
+        return { versaoDb, dataVersaoDb };
+      },
+      consultarRemota: async () => {
+        const sinal = AbortSignal.timeout(10_000);
+        const resposta = await fetch(urlRemota, { signal: sinal });
+        if (!resposta.ok) throw new Error(`HTTP ${resposta.status}`);
+        return resposta.json();
+      },
       ...deps,
     });
   }
