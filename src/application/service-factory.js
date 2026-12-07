@@ -14,6 +14,7 @@ import { DadosAbertosService } from '../domain/dados-abertos.js';
 import { ClassificacoesTributariasService } from '../domain/classificacoes-tributarias.js';
 import { DadosAbertosAuxiliaresService } from '../domain/dados-abertos-auxiliares.js';
 import { ErroService, DownloadService, VersaoOfflineService } from '../domain/servicos-operacionais.js';
+import { CalculoTributosService } from '../domain/calculo-tributos.js';
 import pacote from '../../package.json' with { type: 'json' };
 
 /**
@@ -141,6 +142,21 @@ export class ServiceFactory {
         if (!resposta.ok) throw new Error(`HTTP ${resposta.status}`);
         return resposta.json();
       },
+      ...deps,
+    });
+  }
+
+  /**
+   * Constrói o serviço de apuração final de tributos do regime geral.
+   * Os interruptores de IBS e memória de cálculo vêm de RTC_*
+   * (application-*.yml do Java); os catálogos Flyway ficam embarcados.
+   * @param {object} [deps] {calculoIbsHabilitado, memoriaCalculoHabilitada, catalogos} substituíveis em testes.
+   * @returns {CalculoTributosService} Serviço sem estado de requisição.
+   */
+  static createCalculoTributos(deps = {}) {
+    return new CalculoTributosService({
+      calculoIbsHabilitado: process.env.RTC_IBS_ENABLED !== 'false',
+      memoriaCalculoHabilitada: process.env.RTC_MEMORIA_CALCULO_ENABLED !== 'false',
       ...deps,
     });
   }

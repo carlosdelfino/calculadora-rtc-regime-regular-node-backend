@@ -45,7 +45,7 @@ async function readJson(request) {
  * @param {object} [options] Serviços de mercadorias, unificado e NFS-e, logger estruturado e adaptador opcional de assets.
  * @returns {{fetch: function(Request): Promise<Response>}} Aplicação Fetch portável.
  */
-export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), nfseService = ServiceFactory.createBaseNfse(), pedagioService = ServiceFactory.createPedagio(), nfseApoioService = ServiceFactory.createNfseApoio(), dadosAbertosService = ServiceFactory.createDadosAbertos(), classificacoesService = ServiceFactory.createClassificacoesTributarias(), auxiliaresService = ServiceFactory.createDadosAbertosAuxiliares(), erroService = ServiceFactory.createErro(), downloadService = ServiceFactory.createDownload(), versaoOfflineService = ServiceFactory.createVersaoOffline(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
+export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), nfseService = ServiceFactory.createBaseNfse(), pedagioService = ServiceFactory.createPedagio(), nfseApoioService = ServiceFactory.createNfseApoio(), dadosAbertosService = ServiceFactory.createDadosAbertos(), classificacoesService = ServiceFactory.createClassificacoesTributarias(), auxiliaresService = ServiceFactory.createDadosAbertosAuxiliares(), erroService = ServiceFactory.createErro(), downloadService = ServiceFactory.createDownload(), versaoOfflineService = ServiceFactory.createVersaoOffline(), calculoTributosService = ServiceFactory.createCalculoTributos(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
   const schema = createOpenApi(service, unifiedService, nfseService, pedagioService, nfseApoioService, classificacoesService);
   const resolverDadosAbertos = criarRotasDadosAbertos({ dadosAbertosService, classificacoesService, auxiliaresService });
   return {
@@ -69,6 +69,10 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
           if (result.erros?.length) log('warn', 'calculation.business-errors', { kind, count: result.erros.length });
           const orientacao = result.erros?.length ? 'Revise os erros de negócio retornados antes de utilizar as bases; isto não é apuração final dos tributos.' : result.avisos?.length ? 'Revise os avisos de campos ignorados antes de utilizar as bases; isto não é apuração final dos tributos.' : 'Consulte as regras fiscais antes de utilizar a base; apuração de tributos ainda não portada.';
           response = json({ ...result, nest_step: orientacao });
+        } else if (path === '/calculadora/regime-geral') {
+          if (request.method !== 'POST') throw new ValidationError('Use POST neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
+          const result = calculoTributosService.calcularRegimeGeral(await readJson(request));
+          response = json({ ...result, nest_step: 'Apuração conforme leiaute ROC; confira a memória de cálculo e os totais agregados antes de escriturar.' });
         } else if (path === '/calculadora/pedagio') {
           if (request.method !== 'POST') throw new ValidationError('Use POST neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
           const result = pedagioService.calculate(await readJson(request));
@@ -151,7 +155,7 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
       headers.set('referrer-policy', 'no-referrer');
       if (!headers.has('cache-control')) headers.set('cache-control', 'no-store');
       if (response.status === 405) {
-        const soPost = path.startsWith('/calculadora/base-calculo/') || path === '/calculadora/pedagio' || ['/calculadora/nfse/base-calculo', '/calculadora/nfse/indicador-operacao/validate'].includes(path);
+        const soPost = path.startsWith('/calculadora/base-calculo/') || ['/calculadora/pedagio', '/calculadora/regime-geral', '/calculadora/nfse/base-calculo', '/calculadora/nfse/indicador-operacao/validate'].includes(path);
         headers.set('allow', soPost ? 'POST' : 'GET, HEAD');
       }
       log('info', 'request.completed', { status: response.status, durationMs: Date.now() - started });

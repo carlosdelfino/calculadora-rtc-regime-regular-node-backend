@@ -91,7 +91,7 @@ const catalogoDadosAbertos = {
     JOIN TRIBUTO tb ON tst.TRST_TBTO_ID = tb.TBTO_ID
     WHERE tb.TBTO_ID = 2 ORDER BY ct.CLTR_CD`),
   aliquotasAdValorem: linhas(db, `SELECT AADV_ID, AADV_VALOR, AADV_TBTO_ID,
-    AADV_INICIO_VIGENCIA, AADV_FIM_VIGENCIA FROM ALIQUOTA_AD_VALOREM`),
+    AADV_INICIO_VIGENCIA, AADV_FIM_VIGENCIA, AADV_CLTR_ID FROM ALIQUOTA_AD_VALOREM`),
   aliquotasAdValoremProduto: linhas(db, `SELECT AAVP_ID, AAVP_NCM_CD, AAVP_AADV_ID,
     AAVP_INICIO_VIGENCIA, AAVP_FIM_VIGENCIA FROM ALIQUOTA_AD_VALOREM_PRODUTO`),
   excecoesAdValoremProduto: linhas(db, `SELECT EAVP_NCM_CD, EAVP_AAVP_ID,
@@ -185,3 +185,30 @@ writeFileSync(DESTINO_CLASSIFICACOES, `${cabecalho('Catálogo de situações e c
 ${Object.entries(catalogoClassificacoes).map(([nome, dados]) => `export const ${nome} = Object.freeze(${JSON.stringify(dados)});`).join('\n\n')}
 `);
 console.log('gerado', DESTINO_CLASSIFICACOES, Object.fromEntries(Object.entries(catalogoClassificacoes).map(([k, v]) => [k, v.length])));
+
+/*
+ * Tabelas do cálculo de tributos (POST /calculadora/regime-geral). O serviço
+ * resolve vigências e expressões em tempo de execução, como os repositories do
+ * Java; aqui vão as linhas brutas necessárias à resolução.
+ */
+const catalogoCalculo = {
+  tratamentosCalculo: linhas(db, `SELECT TRTR_ID, TRTR_DESCRICAO,
+    TRTR_IN_INCOMPATIVEL_COM_SUSPENSAO, TRTR_IN_EXIGE_GRUPO_DESONERACAO,
+    TRTR_IN_POSSUI_PERCENTUAL_REDUCAO, TRTR_IN_POSSUI_AJUSTE, TRTR_IN_POSSUI_REDUTOR,
+    TRTR_IN_POSSUI_MONOFASIA,
+    TRTR_EXPRESSAO_ALIQUOTA, TRTR_EXPRESSAO_ALIQUOTA_EFETIVA, TRTR_EXPRESSAO_BASE_CALCULO,
+    TRTR_EXPRESSAO_TRIBUTO_CALCULADO, TRTR_EXPRESSAO_TRIBUTO_DEVIDO,
+    TRTR_EXPRESSAO_PERCENTUAL_DIFERIMENTO, TRTR_EXPRESSAO_VALOR_DIFERIMENTO,
+    TRTR_INICIO_VIGENCIA, TRTR_FIM_VIGENCIA FROM TRATAMENTO_TRIBUTARIO ORDER BY TRTR_ID`),
+  classificacoesCalculo: linhas(db, `SELECT CLTR_ID, CLTR_CD, CLTR_SITR_ID, CLTR_TIPO_ALIQUOTA,
+    CLTR_NOMENCLATURA, CLTR_IND_GMONOPADRAO, CLTR_IND_GMONORETEN, CLTR_IND_GMONORET,
+    CLTR_IND_GMONODIF, CLTR_IND_GESTORNOCRED, CLTR_MEMORIA_CALCULO,
+    CLTR_INICIO_VIGENCIA, CLTR_FIM_VIGENCIA FROM CLASSIFICACAO_TRIBUTARIA ORDER BY CLTR_ID`),
+};
+
+const DESTINO_CALCULO = resolve('src/data/calculo-catalogo.js');
+writeFileSync(DESTINO_CALCULO, `${cabecalho('Catálogo de cálculo de tributos (regime geral)')}
+
+${Object.entries(catalogoCalculo).map(([nome, dados]) => `export const ${nome} = Object.freeze(${JSON.stringify(dados)});`).join('\n\n')}
+`);
+console.log('gerado', DESTINO_CALCULO, Object.fromEntries(Object.entries(catalogoCalculo).map(([k, v]) => [k, v.length])));

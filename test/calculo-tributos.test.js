@@ -1,0 +1,160 @@
+/**
+ * Cobre o pipeline de apuração final portado do CalculadoraService +
+ * ProcessamentoItemService + CalculoCbsIbsService + CalculoImpostoSeletivoService
+ * do Java: POST /calculadora/regime-geral com saída no leiaute ROC.
+ * Author: Carlos Delfino
+ * Email: consultoria@carlosdelfino.eti.br
+ * WhatsApp: +55 (85) 98520-5490
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createApplication } from '../src/http/application.js';
+import { Dec } from '../src/domain/calculo/decimal.js';
+import { avaliarExpressao, ErroExpressao } from '../src/domain/calculo/expressao.js';
+import { CalculoTributosService } from '../src/domain/calculo-tributos.js';
+
+const app = createApplication({ logger: () => {} });
+const post = body => app.fetch(new Request('http://localhost/calculadora/regime-geral', {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+}));
+const BASE = { municipio: 2611606, uf: 'PE', tpDoc: 55, dhFatoGerador: '2026-01-15T10:00:00' };
+const item = extra => ({ numero: 1, ncm: '04011010', cst: '000', cClassTrib: '000001', baseCalculo: '100.00', ...extra });
+
+test('RTC-032 decimal: aritmética exata e políticas BigDecimal', () => {
+  assert.equal(Dec.of('0.1').add(Dec.of('0.2')).toString(), '0.3');
+  assert.equal(Dec.of('100').multiply(Dec.of('0.009')).toString(), '0.900');
+  assert.equal(Dec.of(1).divide(Dec.of(3)).toString(), '0.3333333333333333333333333333333333');
+  assert.equal(Dec.of('2.5').setScale(0).toString(), '2'); // HALF_EVEN
+  assert.equal(Dec.of('3.5').setScale(0).toString(), '4');
+  assert.equal(Dec.of('-2.5').setScale(0).toString(), '-2');
+  assert.equal(Dec.of('1.0045').setScale(4).toString(), '1.0045');
+  assert.equal(Dec.of(10).divide(4).toString(), '2.5');
+  assert.throws(() => Dec.of(1).divide(0), RangeError);
+  assert.equal(Dec.of('1').movePointLeft(2).toString(), '0.01');
+  assert.equal(Dec.of('0.01').movePointRight(2).toString(), '1');
+  assert.equal(Dec.ZERO.divide(7).toString(), '0');
+});
+
+test('RTC-032 expressao: parser restrito avalia a gramática do catálogo', () => {
+  const v = new Map([['a', Dec.of(10)], ['b', Dec.of(2)]]);
+  assert.equal(avaliarExpressao('a*b+a/b', v).toString(), '25');
+  assert.equal(avaliarExpressao('a*(1-b/100)', v).toString(), '9.80');
+  assert.equal(avaliarExpressao('(a-b)/(a+b)', v).toString(), '0.6666666666666666666666666666666667');
+  assert.equal(avaliarExpressao('-a+b', v).toString(), '-8');
+  assert.equal(avaliarExpressao('a', v).toString(), '10');
+  assert.throws(() => avaliarExpressao('a*c', v), ErroExpressao);
+  assert.throws(() => avaliarExpressao('a;', v), ErroExpressao);
+  assert.throws(() => avaliarExpressao('', v), ErroExpressao);
+  assert.throws(() => avaliarExpressao('process.exit()', v), ErroExpressao);
+  assert.throws(() => avaliarExpressao('(a+b', v), ErroExpressao);
+});
+
+test('RTC-032 regime-geral: tributação integral CBS+IBS em 2026', async () => {
+  const resposta = await post({ ...BASE, itens: [item()] });
+  assert.equal(resposta.status, 200);
+  const roc = await resposta.json();
+  const g = roc.objetos[0].tribCalc.IBSCBS.gIBSCBS;
+  assert.equal(g.vBC, 100);
+  assert.equal(g.gCBS.pCBS, 0.9);
+  assert.equal(g.gCBS.vCBS, 0.9);
+  assert.equal(g.gIBSUF.pIBSUF, 0.1);
+  assert.equal(g.gIBSUF.vIBSUF, 0.1);
+  assert.equal(g.gIBSMun.vIBSMun, 0);
+  assert.equal(g.vIBS, 0.1);
+  const t = roc.total.tribCalc.IBSCBSTot;
+  assert.equal(t.vBCIBSCBS, 100);
+  assert.equal(t.gCBS.vCBS, 0.9);
+  assert.equal(t.gIBS.vIBS, 0.1);
+  assert.equal(roc.objetos[0].calculoSimulado, false);
+  assert.ok(roc.objetos[0].tribCalc.IBSCBS.memoriaCalculo.cbs.includes('LC 214/2025'));
+  assert.ok(roc.nest_step.length > 0);
+});
+
+test('RTC-032 regime-geral: alíquotas nominais marcam calculoSimulado (2027)', async () => {
+  const resposta = await post({
+    ...BASE, dhFatoGerador: '2027-06-01T00:00:00',
+    itens: [item({ aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5 } })],
+  });
+  assert.equal(resposta.status, 200);
+  const corpo = await resposta.json();
+  const g = corpo.objetos[0].tribCalc.IBSCBS.gIBSCBS;
+  assert.equal(g.gCBS.pCBS, 9);
+  assert.equal(g.gCBS.vCBS, 9);
+  assert.equal(g.gIBSUF.pIBSUF, 0.5);
+  assert.equal(g.gIBSUF.vIBSUF, 0.5);
+  assert.equal(g.gIBSMun.vIBSMun, 0.5);
+  assert.equal(corpo.objetos[0].calculoSimulado, true);
+});
+
+test('RTC-032 regime-geral: alíquotas nominais obrigatórias só a partir de 2027', async () => {
+  // em 2026 o trio não pode ser informado (rejeitado); omitido passa normalmente
+  const informado = await post({ ...BASE, itens: [item({ aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5 } })] });
+  assert.equal(informado.status, 422);
+  // em 2027 a omissão é rejeitada para CST do grupo IBS/CBS
+  const omitido = await post({ ...BASE, dhFatoGerador: '2027-06-01T00:00:00', itens: [item()] });
+  assert.equal(omitido.status, 422);
+});
+
+test('RTC-032 regime-geral: rejeições do pipeline Java', async () => {
+  const casos = [
+    [{ ...BASE, itens: [item({ nbs: '101015100' })] }, 422], // NCM+NBS
+    [{ ...BASE, itens: [item({ cClassTrib: '999999' })] }, 404], // classificação inexistente
+    [{ ...BASE, itens: [item({ cst: '999' })] }, 404], // CST inexistente
+    [{ ...BASE, itens: [item({ baseCalculo: undefined })] }, 422], // BC obrigatória
+    [{ ...BASE, itens: [item({ cst: '200' })] }, 422], // CST≠CLTR
+    [{ ...BASE, uf: 'XX', itens: [item()] }, 404], // UF inválida
+    [{ ...BASE, municipio: 3550308, itens: [item()] }, 422], // município≠UF
+    [{ ...BASE, tpDoc: 5, itens: [item()] }, 404], // tpDoc inexistente
+    [{ ...BASE, tpDoc: 77, itens: [item()] }, 400], // NF-e ABI sem tratamento
+    [{ ...BASE, itens: [item({ ncm: '00000000' })] }, 200], // NF-e anula NCM zero
+    [{ ...BASE, itens: [] }, 400], // sem itens
+    [{ municipio: 2611606, itens: [item()] }, 400], // sem data
+  ];
+  for (const [body, esperado] of casos) {
+    const resposta = await post(body);
+    assert.equal(resposta.status, esperado, JSON.stringify(await resposta.json()));
+  }
+});
+
+test('RTC-032 regime-geral: método não permitido', async () => {
+  const resposta = await app.fetch(new Request('http://localhost/calculadora/regime-geral', { method: 'GET' }));
+  assert.equal(resposta.status, 405);
+  assert.equal(resposta.headers.get('allow'), 'POST');
+});
+
+test('RTC-033 Imposto Seletivo: ad valorem sobre NCM tributado em 2027', async () => {
+  // NCM 24021000 tributado pelo IS a partir de 2027 conforme catálogo da homologação.
+  const cltrIs = { cst: '000', cClassTrib: '000001' };
+  const resposta = await post({
+    ...BASE, dhFatoGerador: '2027-06-01T00:00:00',
+    itens: [{
+      numero: 1, ncm: '24021000', cst: '000', cClassTrib: '000001', baseCalculo: '200.00',
+      impostoSeletivo: { ...cltrIs, baseCalculo: '200.00', quantidade: '10', unidade: 'UN' },
+      aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5, impostoSeletivo: { adValorem: 25 } },
+    }],
+  });
+  assert.equal(resposta.status, 200, JSON.stringify(await resposta.clone().json()));
+  const corpo = await resposta.json();
+  const is = corpo.objetos[0].tribCalc.IS;
+  assert.equal(is.vBCIS, 200);
+  assert.equal(is.pIS, 25);
+  // ad rem do catálogo (21,3 × 10 unidades) soma ao ad valorem nominal 25%
+  assert.equal(is.adRemIS, 21.3);
+  assert.equal(is.vIS, 263);
+  assert.equal(corpo.total.tribCalc.ISTot.vIS, 263);
+  const g = corpo.objetos[0].tribCalc.IBSCBS.gIBSCBS;
+  // base CBS/IBS = BC informada - IS informado + IS calculado = 200 - 0 + 263 = 463
+  assert.equal(g.vBC, 463);
+  assert.equal(g.gCBS.vCBS, 41.67);
+});
+
+test('RTC-033 serviço: injeção de catálogo e interruptores', () => {
+  const servico = new CalculoTributosService({ calculoIbsHabilitado: false, memoriaCalculoHabilitada: false });
+  const out = servico.calcularRegimeGeral({ ...BASE, itens: [item()] });
+  // com calculoIbsHabilitado=false e NCM (não NBS), IBS não é calculado — só CBS
+  const g = out.objetos[0].tribCalc.IBSCBS.gIBSCBS;
+  assert.equal(g.gCBS.vCBS, 0.9);
+  assert.equal(g.gIBSUF, null);
+  assert.equal(g.gIBSMun, null);
+  assert.equal(out.objetos[0].tribCalc.IBSCBS.memoriaCalculo.cbs, null);
+});

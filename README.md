@@ -41,6 +41,7 @@ Não armazene dados privados nessa pasta. Sem build, a API funciona e a página 
 - `POST /calculadora/base-calculo/is-mercadorias`
 - `POST /calculadora/base-calculo/base-calculo-unificada`
 - `POST /calculadora/base-calculo/base-calculo-unificada-nfse`
+- `POST /calculadora/regime-geral`
 - `POST /calculadora/pedagio`
 - `POST /calculadora/nfse/base-calculo`
 - `POST /calculadora/nfse/indicador-operacao/validate`
@@ -417,6 +418,7 @@ Siga os documentos do monorepo:
 
 | Data | Versão | Descrição |
 |---|---|---|
+| 2026-12-07 | 0.11.0 | Apuração de tributos: POST /calculadora/regime-geral com pipeline CalculadoraService→MemoriaCalculoService, avaliador de expressões TRTR_* e decimal BigDecimal; RTC-032/033 validados |
 | 2026-12-06 | 0.10.0 | Serviços operacionais: catálogo de erros REG/CAL/VAL, URL de download por plataforma e status de versão offline; RTC-030 validado |
 | 2026-12-02 | 0.9.0 | Dados abertos auxiliares completam o controller Java (fundamentações, alíquota por ente, grupos DF-e/atores, nomenclatura, validadores NBS/NCM, por-atores, redutores, transferências e versão); RTC-028 validado |
 | 2026-12-01 | 0.8.0 | Situações e classificações tributárias (CST/cClassTrib, validade por DF-e) com oráculo diferencial; rotas de dados abertos extraídas; RTC-025 e RTC-026 validados |

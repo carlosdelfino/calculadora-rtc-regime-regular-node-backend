@@ -23,7 +23,7 @@ export function createOpenApi(service, unifiedService, nfseService, pedagioServi
   const error = { type: 'object', required: ['error', 'nest_step'], properties: { error: { type: 'object', required: ['code', 'message', 'details'], properties: { code: { type: 'string' }, message: { type: 'string' }, details: { type: 'array', items: { type: 'object', properties: { field: { type: 'string' } } } } } }, nest_step: { type: 'string' } } };
   const json = schema => ({ 'application/json': { schema } });
   return {
-    openapi: '3.1.0', info: { title: 'RTC — Bases de cálculo (migração parcial)', version: '0.10.0', description: 'Homologação. Port de BaseCalculoService, BaseCalculoUnificadaService, BaseCalculoUnificadaNfseService, PedagioService, NfseService (apoio) e DadosAbertosService (localidades, nomenclaturas, situações e classificações tributárias) Java, não calcula tributos finais. Acesso público: sem autenticação, nível de agente público, utilizável por humanos. Valores retornados como strings decimais exatas; contrato não é substituto integral do Java.' },
+    openapi: '3.1.0', info: { title: 'RTC — Bases de cálculo e apuração (migração parcial)', version: '0.11.0', description: 'Homologação. Port de CalculadoraService (apuração regime geral), BaseCalculoService, BaseCalculoUnificadaService, BaseCalculoUnificadaNfseService, PedagioService, NfseService (apoio) e DadosAbertosService (localidades, nomenclaturas, situações e classificações tributárias) Java. Acesso público: sem autenticação, nível de agente público, utilizável por humanos. Valores retornados como strings decimais exatas; contrato não é substituto integral do Java.' },
     paths: { ...Object.fromEntries(calculationKinds.map(kind => {
       const definition = service.describe(kind);
       return [`/calculadora/base-calculo/${kind}`, { post: {
@@ -78,6 +78,35 @@ export function createOpenApi(service, unifiedService, nfseService, pedagioServi
             nest_step: { type: 'string' },
           } }) },
           ...Object.fromEntries([400, 405, 413, 415, 422, 500].map(status => [status, { description: 'Erro seguro de entrada ou transporte.', content: json(error) }])),
+        },
+      } },
+      '/calculadora/regime-geral': { post: {
+        summary: 'Apuração de CBS, IBS e Imposto Seletivo (leiaute ROC)', security: [], 'x-agent-level': 'public', 'x-human-usable': true,
+        description: 'Port de CalculadoraService + ProcessamentoItemService + CalculoCbsIbsService + CalculoImpostoSeletivoService + MemoriaCalculoService do Java. Resolve classificação tributária, tratamento vigente e alíquotas publicadas do catálogo Flyway; avalia as expressões TRTR_* com decimais exatos (BigDecimal equivalente), sem eval. Regras: NCM e NBS são mutuamente exclusivos e o tipo de documento define a nomenclatura exigida (exceções 200038/515001); CST e cClassTrib devem existir e ser vinculados entre si e ao documento; o grupo impostoSeletivo é aceito apenas em NF-e/NFC-e; base de cálculo do item deve ser consistente com base + imposto informado do IS; a partir de 2027-01-01 alíquotas nominais de CBS/IBS UF/IBS município são obrigatórias para CSTs do grupo IBS/CBS (e antes disso proibidas), marcando o item como calculoSimulado; UF deriva do município quando omitida. Erros: 400 entrada estrutural, 404 recursos/catálogo não encontrados, 422 regras de negócio, 405 método errado.',
+        requestBody: { required: true, content: json({ type: 'object', additionalProperties: false, required: ['municipio', 'itens'], properties: {
+          municipio: { type: 'integer', description: 'Código IBGE do município.', example: 2611606 },
+          uf: { type: 'string', minLength: 2, maxLength: 2, example: 'PE', description: 'Sigla da UF; deriva do município quando omitida.' },
+          tpDoc: { type: 'integer', example: 55, description: 'Tipo do documento fiscal (TPDF_TIPO): 55=NF-e, 65=NFC-e etc.' },
+          dhFatoGerador: { type: 'string', example: '2026-01-15T10:00:00', description: 'Data/hora do fato gerador; na ausência usa dataHoraEmissao.' },
+          dataHoraEmissao: { type: 'string', example: '2026-01-15T10:00:00' },
+          gCompraGov: { type: 'object', properties: { tpEnteGov: { type: 'integer', enum: [1, 2, 3, 4, 5, 6] }, tpOperGov: { type: 'integer' } } },
+          itens: { type: 'array', minItems: 1, items: { type: 'object', additionalProperties: false, required: ['numero', 'cst', 'cClassTrib'], properties: {
+            numero: { type: 'integer' }, ncm: { type: 'string' }, nbs: { type: 'string' },
+            cst: { type: 'string' }, cClassTrib: { type: 'string' },
+            baseCalculo: decimal, quantidade: decimal, unidade: { type: 'string', example: 'UN' },
+            impostoSeletivo: { type: 'object', properties: { cst: { type: 'string' }, cClassTrib: { type: 'string' }, baseCalculo: decimal, quantidade: decimal, unidade: { type: 'string' }, impostoInformado: decimal } },
+            tributacaoRegular: { type: 'object', properties: { cst: { type: 'string' }, cClassTrib: { type: 'string' } } },
+            aliquotasNominais: { type: 'object', properties: { cbs: { type: 'number' }, ibsEstadual: { type: 'number' }, ibsMunicipal: { type: 'number' }, impostoSeletivo: { type: 'object', properties: { adValorem: { type: 'number' }, adRem: { type: 'number' } } } }, description: 'Alíquotas em pontos percentuais; obrigatórias para CST do grupo IBS/CBS a partir de 2027.' },
+            gComponentesBC: { type: 'object', description: 'Componentes da base unificada; soma valida a base informada.' },
+          } } },
+        } }) },
+        responses: {
+          '200': { description: 'Documento ROC: oper, objetos (nObj, tribCalc com IS e IBSCBS, calculoSimulado, memória de cálculo) e total.tribCalc agregado.', content: json({ type: 'object', required: ['oper', 'objetos', 'total', 'nest_step'], properties: {
+            oper: { type: ['object', 'null'] },
+            objetos: { type: 'array', items: { type: 'object' } },
+            total: { type: 'object' }, nest_step: { type: 'string' },
+          } }) },
+          ...Object.fromEntries([400, 404, 405, 413, 415, 422, 500].map(status => [status, { description: 'Erro seguro de entrada ou validação do pipeline Java.', content: json(error) }])),
         },
       } },
       '/calculadora/pedagio': { post: {
