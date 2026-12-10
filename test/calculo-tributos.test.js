@@ -17,6 +17,43 @@ const app = createApplication({ logger: () => {} });
 const post = body => app.fetch(new Request('http://localhost/calculadora/regime-geral', {
   method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
 }));
+test('RTC-035 observabilidade: lote misto, ordenação e total parcial', async () => {
+  const logs = [];
+  const batchApp = createApplication({ logger: entry => logs.push(entry) });
+  const response = await batchApp.fetch(new Request('http://localhost/calculadora/observabilidade/regime-geral', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...BASE, itens: [item({ numero: 3 }), item({ numero: 2, cClassTrib: '999999' }), null] }),
+  }));
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.deepEqual(result.objetos.map(x => x.estadoItem), ['INCONSISTENCIA_ENTRADA', 'CALCULADO', 'INCONSISTENCIA_ENTRADA']);
+  assert.equal(result.objetos.find(x => x.nObj === 2).erros[0].pointer, '#/itens/1');
+  assert.equal(result.total.tribCalc.IBSCBSTot.vBCIBSCBS, 100);
+  assert.equal(logs.find(entry => entry.event === 'calculation.batch-completed').failed, 2);
+  assert.ok(!JSON.stringify(logs).includes('999999'));
+  assert.ok(result.nest_step);
+});
+
+test('RTC-035 observabilidade: falha técnica é sanitizada e simulação tem estado próprio', () => {
+  const service = new CalculoTributosService();
+  service.classificacoes = { find() { throw new Error('diagnóstico privado'); } };
+  const result = service.calcularRegimeGeral({ ...BASE, itens: [item()] }, true);
+  assert.equal(result.objetos[0].estadoItem, 'FALHA_TECNICA');
+  assert.equal(result.objetos[0].erros[0].code, 'CAL-999');
+  assert.ok(!JSON.stringify(result).includes('diagnóstico privado'));
+  const simulado = new CalculoTributosService().calcularRegimeGeral({ ...BASE, dhFatoGerador: '2027-06-01T00:00:00', itens: [item({ aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5 } })] }, true);
+  assert.equal(simulado.objetos[0].estadoItem, 'CALCULO_SIMULADO');
+});
+
+test('RTC-035 observabilidade: todos inválidos, erro global e método HTTP', async () => {
+  const service = new CalculoTributosService();
+  assert.equal(service.calcularRegimeGeral({ ...BASE, itens: [item({ cClassTrib: '999999' })] }, true).total, null);
+  assert.throws(() => service.calcularRegimeGeral({ ...BASE, uf: 'XX', itens: [item()] }, true));
+  const response = await app.fetch(new Request('http://localhost/calculadora/observabilidade/regime-geral'));
+  assert.equal(response.status, 405);
+  assert.equal(response.headers.get('allow'), 'POST');
+});
+
 const BASE = { municipio: 2611606, uf: 'PE', tpDoc: 55, dhFatoGerador: '2026-01-15T10:00:00' };
 const item = extra => ({ numero: 1, ncm: '04011010', cst: '000', cClassTrib: '000001', baseCalculo: '100.00', ...extra });
 

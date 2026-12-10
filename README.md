@@ -14,6 +14,12 @@ implementada em Node.js. Este repositório é um **submódulo** do monorepo
 e um **port** do projeto original em Java:
 [ReceitaFederal/calculadora-rtc-regime-regular](https://github.com/ReceitaFederal/calculadora-rtc-regime-regular).
 
+## Observabilidade incremental — pacote 11
+
+`POST /calculadora/observabilidade/regime-geral`: mesma entrada da apuração convencional, saída por item com `estadoItem`, `tribCalc` ou `erros` (`code`, `title`, `detail`, `pointer`). HTTP 200 admite falhas individuais. O total inclui apenas sucessos e fica null sem itens calculados. Erros globais interrompem o lote. Acesso público, sem autenticação; Fetch independente do provedor, limite de 64 KiB e logs somente com contagens. OpenAPI/Swagger/ReDoc descrevem o contrato.
+
+Não há ainda paridade integral de códigos REG/CAL/VAL nem acumulação de todas as violações por item do Java. XML segue pendente. Valide com `npm test`; cenários RTC-035 em `test/calculo-tributos.test.js`.
+
 ## Requisitos
 
 - Node.js 22 (ver `.nvmrc` — com nvm: `nvm use`)

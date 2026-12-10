@@ -69,10 +69,12 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
           if (result.erros?.length) log('warn', 'calculation.business-errors', { kind, count: result.erros.length });
           const orientacao = result.erros?.length ? 'Revise os erros de negócio retornados antes de utilizar as bases; isto não é apuração final dos tributos.' : result.avisos?.length ? 'Revise os avisos de campos ignorados antes de utilizar as bases; isto não é apuração final dos tributos.' : 'Consulte as regras fiscais antes de utilizar a base; apuração de tributos ainda não portada.';
           response = json({ ...result, nest_step: orientacao });
-        } else if (path === '/calculadora/regime-geral') {
+        } else if (['/calculadora/regime-geral', '/calculadora/observabilidade/regime-geral'].includes(path)) {
           if (request.method !== 'POST') throw new ValidationError('Use POST neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
-          const result = calculoTributosService.calcularRegimeGeral(await readJson(request));
-          response = json({ ...result, nest_step: 'Apuração conforme leiaute ROC; confira a memória de cálculo e os totais agregados antes de escriturar.' });
+          const observabilidade = path === '/calculadora/observabilidade/regime-geral';
+          const result = calculoTributosService.calcularRegimeGeral(await readJson(request), observabilidade);
+          if (observabilidade) log('info', 'calculation.batch-completed', { count: result.objetos.length, failed: result.objetos.filter(item => item.erros).length });
+          response = json({ ...result, nest_step: observabilidade ? 'Revise os estados e erros de cada item; o total é parcial e inclui somente itens calculados. Corrija as inconsistências antes de escriturar.' : 'Apuração conforme leiaute ROC; confira a memória de cálculo e os totais agregados antes de escriturar.' });
         } else if (path === '/calculadora/pedagio') {
           if (request.method !== 'POST') throw new ValidationError('Use POST neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
           const result = pedagioService.calculate(await readJson(request));
@@ -155,7 +157,7 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
       headers.set('referrer-policy', 'no-referrer');
       if (!headers.has('cache-control')) headers.set('cache-control', 'no-store');
       if (response.status === 405) {
-        const soPost = path.startsWith('/calculadora/base-calculo/') || ['/calculadora/pedagio', '/calculadora/regime-geral', '/calculadora/nfse/base-calculo', '/calculadora/nfse/indicador-operacao/validate'].includes(path);
+        const soPost = path.startsWith('/calculadora/base-calculo/') || ['/calculadora/pedagio', '/calculadora/regime-geral', '/calculadora/observabilidade/regime-geral', '/calculadora/nfse/base-calculo', '/calculadora/nfse/indicador-operacao/validate'].includes(path);
         headers.set('allow', soPost ? 'POST' : 'GET, HEAD');
       }
       log('info', 'request.completed', { status: response.status, durationMs: Date.now() - started });

@@ -109,7 +109,7 @@ export class CalculoTributosService {
    * @returns {object} ROCDomain {oper, objetos, total} + campos auxiliares de saída.
    * @throws {ValidationError} Rejeições do pipeline Java mapeadas para o status equivalente.
    */
-  calcularRegimeGeral(input) {
+  calcularRegimeGeral(input, observabilidade = false) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
       throw campoInvalido('Informe um objeto JSON.');
     }
@@ -128,16 +128,29 @@ export class CalculoTributosService {
     if (tpEnteGov !== null && ![1, 2, 3, 4, 5, 6].includes(tpEnteGov)) {
       throw campoInvalido('Tipo de ente governamental inválido.');
     }
-    const detalhes = itens.map(item => ({
-      nObj: item.numero ?? null,
-      tribCalc: this.#processarItem({ ...item }, input, data, tipoDfe, tpEnteGov),
-      calculoSimulado: item.aliquotasNominais != null,
-    }));
+    const detalhes = itens.map((item, index) => {
+      const nObj = item?.numero ?? (observabilidade ? index + 1 : null);
+      try {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) throw campoInvalido('Informe um objeto para o item.');
+        const tribCalc = this.#processarItem({ ...item }, input, data, tipoDfe, tpEnteGov);
+        return observabilidade
+          ? { nObj, tribCalc, estadoItem: item.aliquotasNominais != null ? 'CALCULO_SIMULADO' : 'CALCULADO' }
+          : { nObj, tribCalc, calculoSimulado: item.aliquotasNominais != null };
+      } catch (error) {
+        if (!observabilidade) throw error;
+        const conhecida = error instanceof ValidationError && error.status < 500;
+        return {
+          nObj, estadoItem: conhecida ? 'INCONSISTENCIA_ENTRADA' : 'FALHA_TECNICA',
+          erros: [{ code: conhecida ? error.code : 'CAL-999', title: conhecida ? error.message : 'Falha técnica no cálculo.',
+            detail: conhecida ? error.message : 'Não foi possível calcular o item.', pointer: `#/itens/${index}` }],
+        };
+      }
+    });
     detalhes.sort((a, b) => (a.nObj ?? 0) - (b.nObj ?? 0));
     return {
       oper: this.#montarOperacao(input, tpEnteGov, data),
       objetos: detalhes,
-      total: { tribCalc: montarTotais(detalhes) },
+      total: detalhes.some(item => item.tribCalc) ? { tribCalc: montarTotais(detalhes.filter(item => item.tribCalc)) } : null,
     };
   }
 
