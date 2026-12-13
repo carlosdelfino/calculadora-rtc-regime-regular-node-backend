@@ -18,7 +18,7 @@ e um **port** do projeto original em Java:
 
 `POST /calculadora/observabilidade/regime-geral`: mesma entrada da apuração convencional, saída por item com `estadoItem`, `tribCalc` ou `erros` (`code`, `title`, `detail`, `pointer`). HTTP 200 admite falhas individuais. O total inclui apenas sucessos e fica null sem itens calculados. Erros globais interrompem o lote. Acesso público, sem autenticação; Fetch independente do provedor, limite de 64 KiB e logs somente com contagens. OpenAPI/Swagger/ReDoc descrevem o contrato.
 
-Não há ainda paridade integral de códigos REG/CAL/VAL nem acumulação de todas as violações por item do Java. XML segue pendente. Valide com `npm test`; cenários RTC-035 em `test/calculo-tributos.test.js`.
+Desde o pacote 12, a validação estrutural equivalente ao Bean Validation acumula todas as violações por item com códigos VAL (`domain/validacao-estrutural.js`); erros globais id/versao/municipio/itens interrompem com 422. Permanece pendente a equivalência integral dos códigos de negócio REG/CAL (ProblemType). XML segue pendente. Valide com `npm test`; cenários RTC-035 em `test/calculo-tributos.test.js`.
 
 ## Requisitos
 

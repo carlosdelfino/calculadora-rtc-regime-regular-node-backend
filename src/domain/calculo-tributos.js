@@ -26,6 +26,7 @@ import {
   tratamentosClassificacao,
 } from '../data/classificacoes-catalogo.js';
 import { tratamentosCalculo, classificacoesCalculo } from '../data/calculo-catalogo.js';
+import { validarItem, validarOperacao } from './validacao-estrutural.js';
 
 const TRIBUTO = { IS: 1, CBS: 2, IBS_UF: 3, IBS_MUN: 4 };
 const ANO_MIN_ALIQUOTAS_NOMINAIS = 2027;
@@ -113,6 +114,12 @@ export class CalculoTributosService {
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
       throw campoInvalido('Informe um objeto JSON.');
     }
+    if (observabilidade) {
+      const violacoes = validarOperacao(input);
+      if (violacoes.length) {
+        throw erro(`O cálculo contém ${violacoes.length} erro(s).`, 422, 'BUSINESS_VALIDATION', violacoes);
+      }
+    }
     const data = this.#dataFatoGerador(input);
     let uf = input.uf;
     const municipio = this.#codigoMunicipio(input.municipio);
@@ -131,6 +138,10 @@ export class CalculoTributosService {
     const detalhes = itens.map((item, index) => {
       const nObj = item?.numero ?? (observabilidade ? index + 1 : null);
       try {
+        if (observabilidade) {
+          const violacoes = validarItem(item, index);
+          if (violacoes.length) return { nObj, estadoItem: 'INCONSISTENCIA_ENTRADA', erros: violacoes };
+        }
         if (!item || typeof item !== 'object' || Array.isArray(item)) throw campoInvalido('Informe um objeto para o item.');
         const tribCalc = this.#processarItem({ ...item }, input, data, tipoDfe, tpEnteGov);
         return observabilidade

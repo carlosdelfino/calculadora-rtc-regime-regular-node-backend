@@ -22,7 +22,7 @@ test('RTC-035 observabilidade: lote misto, ordenação e total parcial', async (
   const batchApp = createApplication({ logger: entry => logs.push(entry) });
   const response = await batchApp.fetch(new Request('http://localhost/calculadora/observabilidade/regime-geral', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ ...BASE, itens: [item({ numero: 3 }), item({ numero: 2, cClassTrib: '999999' }), null] }),
+    body: JSON.stringify({ ...OBS, itens: [item({ numero: 3 }), item({ numero: 2, cClassTrib: '999999' }), null] }),
   }));
   assert.equal(response.status, 200);
   const result = await response.json();
@@ -37,24 +37,56 @@ test('RTC-035 observabilidade: lote misto, ordenação e total parcial', async (
 test('RTC-035 observabilidade: falha técnica é sanitizada e simulação tem estado próprio', () => {
   const service = new CalculoTributosService();
   service.classificacoes = { find() { throw new Error('diagnóstico privado'); } };
-  const result = service.calcularRegimeGeral({ ...BASE, itens: [item()] }, true);
+  const result = service.calcularRegimeGeral({ ...OBS, itens: [item()] }, true);
   assert.equal(result.objetos[0].estadoItem, 'FALHA_TECNICA');
   assert.equal(result.objetos[0].erros[0].code, 'CAL-999');
   assert.ok(!JSON.stringify(result).includes('diagnóstico privado'));
-  const simulado = new CalculoTributosService().calcularRegimeGeral({ ...BASE, dhFatoGerador: '2027-06-01T00:00:00', itens: [item({ aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5 } })] }, true);
+  const simulado = new CalculoTributosService().calcularRegimeGeral({ ...OBS, dhFatoGerador: '2027-06-01T00:00:00', itens: [item({ aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5 } })] }, true);
   assert.equal(simulado.objetos[0].estadoItem, 'CALCULO_SIMULADO');
+});
+
+test('RTC-037 observabilidade: acumula violações VAL e isola cálculo por item', () => {
+  const service = new CalculoTributosService();
+  const result = service.calcularRegimeGeral({ ...OBS, itens: [
+    item({ numero: 1 }),
+    { numero: 0, cst: 'AB', cClassTrib: null, baseCalculo: '-5', quantidade: '1.12345', impostoSeletivo: { cst: '0000', baseCalculo: '-1' }, aliquotasNominais: { cbs: -1 } },
+    item({ numero: 3 }),
+  ] }, true);
+  const invalido = result.objetos.find(x => x.erros);
+  assert.equal(invalido.estadoItem, 'INCONSISTENCIA_ENTRADA');
+  const codigos = invalido.erros.map(e => e.code);
+  assert.ok(codigos.includes('VAL-005')); // numero 0 < 1
+  assert.ok(codigos.includes('VAL-009')); // cst com letra
+  assert.ok(codigos.includes('VAL-004')); // cst tamanho 2
+  assert.ok(codigos.includes('VAL-001')); // cClassTrib nulo
+  assert.ok(codigos.filter(c => c === 'VAL-013').length >= 2); // baseCalculo e cbs negativos
+  assert.ok(codigos.includes('VAL-010')); // quantidade com 5 casas
+  assert.ok(invalido.erros.every(e => e.pointer.startsWith('#/itens/1')));
+  assert.equal(result.objetos.filter(x => x.tribCalc).length, 2);
+  assert.equal(result.total.tribCalc.IBSCBSTot.vBCIBSCBS, 200);
+});
+
+test('RTC-037 observabilidade: violações globais VAL interrompem com 422', async () => {
+  const service = new CalculoTributosService();
+  assert.throws(() => service.calcularRegimeGeral({ ...BASE, itens: [item()] }, true), /erro\(s\)/);
+  try { service.calcularRegimeGeral({ municipio: null, itens: [] }, true); assert.fail(); }
+  catch (e) {
+    const codigos = e.details.map(d => d.code);
+    assert.ok(codigos.includes('VAL-001') && codigos.includes('VAL-003'));
+  }
 });
 
 test('RTC-035 observabilidade: todos inválidos, erro global e método HTTP', async () => {
   const service = new CalculoTributosService();
-  assert.equal(service.calcularRegimeGeral({ ...BASE, itens: [item({ cClassTrib: '999999' })] }, true).total, null);
-  assert.throws(() => service.calcularRegimeGeral({ ...BASE, uf: 'XX', itens: [item()] }, true));
+  assert.equal(service.calcularRegimeGeral({ ...OBS, itens: [item({ cClassTrib: '999999' })] }, true).total, null);
+  assert.throws(() => service.calcularRegimeGeral({ ...OBS, uf: 'XX', itens: [item()] }, true));
   const response = await app.fetch(new Request('http://localhost/calculadora/observabilidade/regime-geral'));
   assert.equal(response.status, 405);
   assert.equal(response.headers.get('allow'), 'POST');
 });
 
 const BASE = { municipio: 2611606, uf: 'PE', tpDoc: 55, dhFatoGerador: '2026-01-15T10:00:00' };
+const OBS = { ...BASE, id: '6194602ea71cbf9431c236de4409d920', versao: '0.0.1' };
 const item = extra => ({ numero: 1, ncm: '04011010', cst: '000', cClassTrib: '000001', baseCalculo: '100.00', ...extra });
 
 test('RTC-032 decimal: aritmética exata e políticas BigDecimal', () => {
