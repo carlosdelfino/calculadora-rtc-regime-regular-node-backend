@@ -27,6 +27,7 @@ import {
 } from '../data/classificacoes-catalogo.js';
 import { tratamentosCalculo, classificacoesCalculo } from '../data/calculo-catalogo.js';
 import { validarItem, validarOperacao } from './validacao-estrutural.js';
+import { errosRegCal } from '../data/catalogo-erros.js';
 
 const TRIBUTO = { IS: 1, CBS: 2, IBS_UF: 3, IBS_MUN: 4 };
 const ANO_MIN_ALIQUOTAS_NOMINAIS = 2027;
@@ -45,7 +46,8 @@ const MONO = {
 
 const erro = (msg, status, code, details = []) => new ValidationError(msg, details, status, code);
 const validacao = (msg, details) => erro(msg, 422, 'BUSINESS_VALIDATION', details);
-const naoEncontrado = msg => erro(msg, 404, 'NOT_FOUND');
+const regraCatalogada = (falha, codigo) => Object.assign(falha, { codigoObservabilidade: codigo });
+const naoEncontrado = (msg, codigo) => regraCatalogada(erro(msg, 404, 'NOT_FOUND'), codigo);
 const campoInvalido = msg => erro(msg, 400, 'INVALID_FIELD');
 const interno = msg => erro(msg, 500, 'INTERNAL_ERROR');
 const branco = v => v === null || v === undefined || String(v).trim() === '';
@@ -150,9 +152,10 @@ export class CalculoTributosService {
       } catch (error) {
         if (!observabilidade) throw error;
         const conhecida = error instanceof ValidationError && error.status < 500;
+        const catalogada = conhecida && errosRegCal.find(([codigo]) => codigo === error.codigoObservabilidade);
         return {
           nObj, estadoItem: conhecida ? 'INCONSISTENCIA_ENTRADA' : 'FALHA_TECNICA',
-          erros: [{ code: conhecida ? error.code : 'CAL-999', title: conhecida ? error.message : 'Falha técnica no cálculo.',
+          erros: [{ code: catalogada ? catalogada[0] : conhecida ? error.code : 'CAL-999', title: catalogada ? catalogada[1] : conhecida ? error.message : 'Falha técnica no cálculo.',
             detail: conhecida ? error.message : 'Não foi possível calcular o item.', pointer: `#/itens/${index}` }],
         };
       }
@@ -304,9 +307,9 @@ export class CalculoTributosService {
   }
 
   #validarNcmNbs(ncm, nbs, data) {
-    if (!branco(ncm) && !branco(nbs)) throw validacao('Informe NCM ou NBS, não ambos.', [{ field: 'ncm' }, { field: 'nbs' }]);
-    if (!branco(ncm) && !this.#existeNcm(String(ncm).trim(), data)) throw naoEncontrado('NCM não encontrado para a data.');
-    if (!branco(nbs) && !this.#existeNbs(String(nbs).trim(), data)) throw naoEncontrado('NBS não encontrado para a data.');
+    if (!branco(ncm) && !branco(nbs)) throw regraCatalogada(validacao('Informe NCM ou NBS, não ambos.', [{ field: 'ncm' }, { field: 'nbs' }]), 'REG-001');
+    if (!branco(ncm) && !this.#existeNcm(String(ncm).trim(), data)) throw naoEncontrado('NCM não encontrado para a data.', 'REG-002');
+    if (!branco(nbs) && !this.#existeNbs(String(nbs).trim(), data)) throw naoEncontrado('NBS não encontrado para a data.', 'REG-003');
   }
 
   #situacao(cst, idTributo, data) {
@@ -318,7 +321,7 @@ export class CalculoTributosService {
 
   #validarCst(cst, idTributo, data, nome) {
     if (branco(cst) || !this.#situacao(String(cst).trim(), idTributo, data)) {
-      throw naoEncontrado(`Situação tributária ${cst} não encontrada para ${nome}.`);
+      throw naoEncontrado(`Situação tributária ${cst} não encontrada para ${nome}.`, 'REG-004');
     }
   }
 
@@ -363,7 +366,7 @@ export class CalculoTributosService {
       return s && this.tributosSituacao.some(([sitrId, tbto, tini, tfim]) =>
         sitrId === sitr && tbto === idTributo && vigente(tini, tfim, data));
     });
-    if (!c) throw naoEncontrado(`Classificação tributária ${codigo} não encontrada para ${nome}.`);
+    if (!c) throw naoEncontrado(`Classificação tributária ${codigo} não encontrada para ${nome}.`, 'REG-005');
     const situacao = this.situacoes.find(([sid]) => sid === c[2]);
     return {
       id: c[0], codigo: c[1], cst: situacao[1], tipoAliquota: c[3], nomenclatura: c[4],
@@ -453,7 +456,7 @@ export class CalculoTributosService {
 
   #validarCltrCst(cltr, cst, nome) {
     if (cltr.cst !== String(cst ?? '').trim()) {
-      throw validacao(`Classificação ${cltr.codigo} não vinculada à situação ${cst} (${nome}).`, [{ field: 'cClassTrib' }]);
+      throw regraCatalogada(validacao(`Classificação ${cltr.codigo} não vinculada à situação ${cst} (${nome}).`, [{ field: 'cClassTrib' }]), 'REG-006');
     }
   }
 
