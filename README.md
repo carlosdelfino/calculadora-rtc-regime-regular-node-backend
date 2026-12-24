@@ -18,7 +18,7 @@ e um **port** do projeto original em Java:
 
 `POST /calculadora/observabilidade/regime-geral`: mesma entrada da apuração convencional, saída por item com `estadoItem`, `tribCalc` ou `erros` (`code`, `title`, `detail`, `pointer`). HTTP 200 admite falhas individuais. O total inclui apenas sucessos e fica null sem itens calculados. Erros globais interrompem o lote. Acesso público, sem autenticação; Fetch independente do provedor, limite de 64 KiB e logs somente com contagens. OpenAPI/Swagger/ReDoc descrevem o contrato.
 
-Desde o pacote 12, a validação estrutural equivalente ao Bean Validation acumula todas as violações por item com códigos VAL (`domain/validacao-estrutural.js`); erros globais id/versao/municipio/itens interrompem com 422. O pacote 13 mapeia REG-001 a REG-006 com títulos de ProblemType Java no modo observabilidade, sem mudar os erros HTTP convencionais. Demais REG/CAL e ponteiros específicos de campo permanecem pendentes. XML segue pendente. Valide com `npm test`; cenários RTC-035 em `test/calculo-tributos.test.js`.
+Desde o pacote 12, a validação estrutural equivalente ao Bean Validation acumula todas as violações por item com códigos VAL (`domain/validacao-estrutural.js`); erros globais id/versao/municipio/itens interrompem com 422. O pacote 13 mapeia REG-001 a REG-006 com títulos de ProblemType Java no modo observabilidade, sem mudar os erros HTTP convencionais. O pacote 14 estende o mapeamento aos demais erros de negócio já alcançados (REG-008 a REG-013, REG-015/016, REG-018 a REG-021, REG-025 a REG-030, REG-032 a REG-038 e CAL-001/CAL-003/CAL-010) e adota o `campoDefault` do Java no pointer (ex.: `#/itens/1/baseCalculo`). Acumulação de múltiplos erros de negócio por item e XML permanecem pendentes. Valide com `npm test`; cenários RTC-035 em `test/calculo-tributos.test.js`.
 
 ## Requisitos
 
@@ -424,6 +424,7 @@ Siga os documentos do monorepo:
 
 | Data | Versão | Descrição |
 |---|---|---|
+| 2026-12-24 | 0.12.0 | Observabilidade: códigos REG-008 a REG-038 parcial e CAL-001/003/010 com ponteiros por campo (campoDefault Java); correção do resolvedor ad valorem do IS; RTC-041 validado |
 | 2026-12-07 | 0.11.0 | Apuração de tributos: POST /calculadora/regime-geral com pipeline CalculadoraService→MemoriaCalculoService, avaliador de expressões TRTR_* e decimal BigDecimal; RTC-032/033 validados |
 | 2026-12-06 | 0.10.0 | Serviços operacionais: catálogo de erros REG/CAL/VAL, URL de download por plataforma e status de versão offline; RTC-030 validado |
 | 2026-12-02 | 0.9.0 | Dados abertos auxiliares completam o controller Java (fundamentações, alíquota por ente, grupos DF-e/atores, nomenclatura, validadores NBS/NCM, por-atores, redutores, transferências e versão); RTC-028 validado |
