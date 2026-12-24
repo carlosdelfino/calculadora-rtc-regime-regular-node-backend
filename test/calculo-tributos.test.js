@@ -51,11 +51,37 @@ test('RTC-039 observabilidade: códigos REG-001 a REG-006 preservam sucessos e c
     assert.equal(falha.erros[0].code, `REG-00${i + 1}`);
     assert.equal(falha.estadoItem, 'INCONSISTENCIA_ENTRADA');
     assert.equal(result.total.tribCalc.IBSCBSTot.vBCIBSCBS, 100);
-    assert.equal(falha.erros[0].pointer, '#/itens/1');
+    assert.ok(falha.erros[0].pointer.startsWith('#/itens/1'), `ponteiro preserva índice original: ${falha.erros[0].pointer}`);
   }
   const response = await post({ ...BASE, itens: [item({ cClassTrib: '999999' })] });
   assert.equal(response.status, 404);
   assert.equal((await response.json()).error.code, 'NOT_FOUND');
+});
+
+test('RTC-041 observabilidade: códigos de negócio por item e ponteiros por campo', () => {
+  const service = new CalculoTributosService();
+  const casos = [
+    [{ numero: 2, cst: '000', cClassTrib: '000001', baseCalculo: null }, 'REG-025', '#/itens/1/baseCalculo'],
+    [{ numero: 2, cst: '000', cClassTrib: '000001', baseCalculo: '40', impostoSeletivo: { cst: '000', cClassTrib: '000000', baseCalculo: '50' } }, 'REG-027', '#/itens/1/baseCalculo'],
+    [{ numero: 2, cst: '000', cClassTrib: '000001', baseCalculo: '100', impostoSeletivo: { cst: '000', cClassTrib: '000000', baseCalculo: '50', impostoInformado: '60' } }, 'REG-026', '#/itens/1/baseCalculo'],
+    [{ numero: 2, cst: '000', cClassTrib: '000001', baseCalculo: '100', gComponentesBC: { vProd: '60', vFrete: '20' } }, 'REG-034', '#/itens/1/baseCalculo'],
+    [{ numero: 2, cst: '000', cClassTrib: '000001', baseCalculo: '100', aliquotasNominais: { cbs: 9 } }, 'REG-036', '#/itens/1/aliquotasNominais'],
+  ];
+  for (const [alteracoes, codigo, pointer] of casos) {
+    const base = { ...OBS, itens: [item(), item({ ...alteracoes })] };
+    const falha = service.calcularRegimeGeral(base, true).objetos.find(x => x.nObj === 2);
+    assert.equal(falha.estadoItem, 'INCONSISTENCIA_ENTRADA');
+    assert.equal(falha.erros[0].code, codigo, JSON.stringify(falha.erros));
+    assert.equal(falha.erros[0].pointer, pointer);
+    assert.ok(falha.erros[0].title);
+  }
+  const nominaisFaltando = service.calcularRegimeGeral({ ...OBS, dhFatoGerador: '2027-06-01T00:00:00', itens: [item(), item({ numero: 2 })] }, true);
+  assert.equal(nominaisFaltando.objetos[1].erros[0].code, 'REG-037');
+  const isObrigatorio = service.calcularRegimeGeral({ ...OBS, dhFatoGerador: '2027-06-01T00:00:00', itens: [item({ numero: 2, ncm: '24021000', aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5 } })] }, true);
+  assert.equal(isObrigatorio.objetos[0].erros[0].code, 'REG-013');
+  const isNaoAdmitido = service.calcularRegimeGeral({ ...OBS, tpDoc: 57, dhFatoGerador: '2027-06-01T00:00:00', itens: [item({ numero: 2, ncm: '24021000', impostoSeletivo: { cst: '000', cClassTrib: '000001', baseCalculo: '100' }, aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5, impostoSeletivo: { adValorem: 25 } } })] }, true);
+  assert.equal(isNaoAdmitido.objetos[0].erros[0].code, 'REG-032');
+  assert.equal(isNaoAdmitido.objetos[0].erros[0].pointer, '#/itens/0/impostoSeletivo');
 });
 
 test('RTC-035 observabilidade: falha técnica é sanitizada e simulação tem estado próprio', () => {
