@@ -34,6 +34,30 @@ test('RTC-035 observabilidade: lote misto, ordenação e total parcial', async (
   assert.ok(result.nest_step);
 });
 
+test('RTC-039 observabilidade: códigos REG-001 a REG-006 preservam sucessos e contrato convencional', async () => {
+  const vetores = [
+    { nbs: '122012000' },
+    { ncm: '99999999' },
+    { ncm: undefined, nbs: '999999999' },
+    { cst: '999' },
+    { cClassTrib: '999999' },
+    { cst: '200' },
+  ];
+  const service = new CalculoTributosService();
+  for (const [i, alteracoes] of vetores.entries()) {
+    const entrada = { ...OBS, itens: [item(), item({ ...alteracoes, numero: 2 })] };
+    const result = service.calcularRegimeGeral(entrada, true);
+    const falha = result.objetos.find(x => x.nObj === 2);
+    assert.equal(falha.erros[0].code, `REG-00${i + 1}`);
+    assert.equal(falha.estadoItem, 'INCONSISTENCIA_ENTRADA');
+    assert.equal(result.total.tribCalc.IBSCBSTot.vBCIBSCBS, 100);
+    assert.equal(falha.erros[0].pointer, '#/itens/1');
+  }
+  const response = await post({ ...BASE, itens: [item({ cClassTrib: '999999' })] });
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error.code, 'NOT_FOUND');
+});
+
 test('RTC-035 observabilidade: falha técnica é sanitizada e simulação tem estado próprio', () => {
   const service = new CalculoTributosService();
   service.classificacoes = { find() { throw new Error('diagnóstico privado'); } };
