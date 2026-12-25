@@ -84,6 +84,33 @@ test('RTC-041 observabilidade: códigos de negócio por item e ponteiros por cam
   assert.equal(isNaoAdmitido.objetos[0].erros[0].pointer, '#/itens/0/impostoSeletivo');
 });
 
+test('RTC-043 observabilidade: estado por categoria e códigos restantes', () => {
+  const service = new CalculoTributosService();
+  // REG-014: IS informado mas NCM sem incidência na data (CST/CLTR de IS válidos em 2027).
+  const isIndevido = service.calcularRegimeGeral({ ...OBS, dhFatoGerador: '2027-06-01T00:00:00', itens: [item({ numero: 2, impostoSeletivo: { cst: '000', cClassTrib: '000001', baseCalculo: '100' }, aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5 } })] }, true);
+  assert.equal(isIndevido.objetos[0].erros[0].code, 'REG-014');
+  assert.equal(isIndevido.objetos[0].erros[0].pointer, '#/itens/0/impostoSeletivo');
+  // REG-022: tributação regular informada sem exigência pela classificação.
+  const regularIndevido = service.calcularRegimeGeral({ ...OBS, itens: [item({ numero: 2, tributacaoRegular: { cst: '000', cClassTrib: '000001' } })] }, true);
+  assert.equal(regularIndevido.objetos[0].erros[0].code, 'REG-022');
+  assert.equal(regularIndevido.objetos[0].erros[0].pointer, '#/itens/0/tributacaoRegular');
+  // REG-023: validação de negócio sem marcador específico (quantidade ad rem ausente).
+  const generica = service.calcularRegimeGeral({ ...OBS, dhFatoGerador: '2027-06-01T00:00:00', itens: [item({ numero: 2, ncm: '24021000',
+    impostoSeletivo: { cst: '000', cClassTrib: '000001', baseCalculo: '100', unidade: 'UN' },
+    aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5, impostoSeletivo: { adRem: 5 } } })] }, true);
+  assert.equal(generica.objetos[0].erros[0].code, 'REG-023');
+  // REG-024 é o fallback de CampoInvalidoException por item; neste port os casos
+  // equivalentes são absorvidos antes pela validação estrutural (VAL-010).
+  // CAL-*: erro técnico catalogado deriva FALHA_TECNICA, não INCONSISTENCIA_ENTRADA.
+  const semReferencia = new CalculoTributosService({ catalogos: { aliquotasReferencia: [] } });
+  const tecnica = semReferencia.calcularRegimeGeral({ ...OBS, itens: [item(), item({ numero: 2 })] }, true);
+  assert.equal(tecnica.objetos[0].estadoItem, 'FALHA_TECNICA');
+  assert.equal(tecnica.objetos[0].erros[0].code, 'CAL-001');
+  assert.equal(tecnica.objetos[0].erros[0].title, 'Alíquota não encontrada');
+  assert.equal(tecnica.objetos[1].estadoItem, 'FALHA_TECNICA');
+  assert.equal(tecnica.total, null);
+});
+
 test('RTC-035 observabilidade: falha técnica é sanitizada e simulação tem estado próprio', () => {
   const service = new CalculoTributosService();
   service.classificacoes = { find() { throw new Error('diagnóstico privado'); } };
