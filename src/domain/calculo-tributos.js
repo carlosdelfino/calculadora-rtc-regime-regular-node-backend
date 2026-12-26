@@ -152,12 +152,17 @@ export class CalculoTributosService {
       } catch (error) {
         if (!observabilidade) throw error;
         const conhecida = error instanceof ValidationError && error.status < 500;
-        const catalogada = conhecida && errosRegCal.find(([codigo]) => codigo === error.codigoObservabilidade);
-        const campoErro = conhecida ? error.campoObservabilidade ?? error.details?.[0]?.field ?? null : null;
+        const marcador = error instanceof ValidationError ? error.codigoObservabilidade
+          ?? (error.code === 'BUSINESS_VALIDATION' ? 'REG-023' : error.code === 'INVALID_FIELD' ? 'REG-024' : null) : null;
+        const catalogada = marcador && errosRegCal.find(([codigo]) => codigo === marcador);
+        const codigoErro = catalogada ? catalogada[0] : conhecida ? error.code : 'CAL-999';
+        const estadoItem = codigoErro === 'CAL-007' ? 'NAO_IMPLEMENTADO'
+          : codigoErro.startsWith('CAL') || !conhecida ? 'FALHA_TECNICA' : 'INCONSISTENCIA_ENTRADA';
+        const campoErro = error instanceof ValidationError ? error.campoObservabilidade ?? error.details?.[0]?.field ?? null : null;
         return {
-          nObj, estadoItem: conhecida ? 'INCONSISTENCIA_ENTRADA' : 'FALHA_TECNICA',
-          erros: [{ code: catalogada ? catalogada[0] : conhecida ? error.code : 'CAL-999', title: catalogada ? catalogada[1] : conhecida ? error.message : 'Falha técnica no cálculo.',
-            detail: conhecida ? error.message : 'Não foi possível calcular o item.', pointer: `#/itens/${index}${campoErro ? `/${String(campoErro).replaceAll('.', '/')}` : ''}` }],
+          nObj, estadoItem,
+          erros: [{ code: codigoErro, title: catalogada ? catalogada[1] : conhecida ? error.message : 'Falha técnica no cálculo.',
+            detail: catalogada || conhecida ? error.message : 'Não foi possível calcular o item.', pointer: `#/itens/${index}${campoErro ? `/${String(campoErro).replaceAll('.', '/')}` : ''}` }],
         };
       }
     });
@@ -265,7 +270,7 @@ export class CalculoTributosService {
       .subtract(this.#decimalOpcional(componentes.vDesc, 'gComponentesBC.vDesc') ?? Dec.ZERO);
     const impostoSeletivo = item.impostoSeletivo;
     const alvo = impostoSeletivo ? 'IS' : 'RG';
-    if (soma.signum() < 0) throw validacao(`A base de cálculo ${alvo === 'IS' ? 'do Imposto Seletivo ' : ''}calculada a partir dos componentes é negativa`, [{ field: 'gComponentesBC' }]);
+    if (soma.signum() < 0) throw regraCatalogada(validacao(`A base de cálculo ${alvo === 'IS' ? 'do Imposto Seletivo ' : ''}calculada a partir dos componentes é negativa`, [{ field: 'gComponentesBC' }]), 'REG-034', 'baseCalculo');
     const declarada = impostoSeletivo ? impostoSeletivo.baseCalculo : item.baseCalculo;
     if (declarada !== null && declarada.compareTo(soma) !== 0) {
       throw regraCatalogada(validacao('Base de cálculo informada difere da soma dos componentes.', [{ field: 'baseCalculo' }]), 'REG-034');
@@ -283,7 +288,7 @@ export class CalculoTributosService {
       return;
     }
     if (is.baseCalculo === null) {
-      throw validacao('A base de cálculo do Imposto Seletivo deve ser informada quando o grupo de Imposto Seletivo é informado', [{ field: 'impostoSeletivo.baseCalculo' }]);
+      throw regraCatalogada(validacao('A base de cálculo do Imposto Seletivo deve ser informada quando o grupo de Imposto Seletivo é informado', [{ field: 'impostoSeletivo.baseCalculo' }]), 'REG-025', 'impostoSeletivo/baseCalculo');
     }
     const isInformado = is.impostoInformado ?? Dec.ZERO;
     if (item.baseCalculo === null) {
@@ -421,9 +426,8 @@ export class CalculoTributosService {
         throw regraCatalogada(validacao('Classificação de tributação regular incompatível com suspensão.', [{ field: 'tributacaoRegular.cClassTrib' }]), 'REG-010');
       }
       temDesoneracao = true;
-    } else if (item.tributacaoRegular && tipoDfe) {
-      const cltrReg = this.#buscarClassificacao(item.tributacaoRegular.cClassTrib, TRIBUTO.CBS, data, 'CBS e IBS');
-      this.#validarVinculoTipoDfe(tipoDfe, cltrReg.id, cltrReg.codigo, data, 'CBS e IBS');
+    } else if (item.tributacaoRegular) {
+      throw regraCatalogada(validacao('Grupo de tributação regular informado indevidamente para esta classificação.', [{ field: 'tributacaoRegular' }]), 'REG-022');
     }
     this.#validarNomenclatura(item, cltr, data, tipoDfe);
     let cltrIs = null;
@@ -434,6 +438,9 @@ export class CalculoTributosService {
       this.#validarCltrCst(cltrIs, item.impostoSeletivo.cst, 'Imposto Seletivo');
     }
     const aliquotaIs = this.#analisarAliquotaImpostoSeletivo(item, data);
+    if (item.impostoSeletivo && !this.#existeIncidenciaIs(item, data)) {
+      throw regraCatalogada(validacao('Dados do Imposto Seletivo informados indevidamente.', [{ field: 'impostoSeletivo' }]), 'REG-014');
+    }
     const siglaNorm = tipoDfe ? normalizarSigla(tipoDfe.sigla) : null;
     if (tipoDfe && !IS_APLICAVEL.has(siglaNorm) && aliquotaIs !== null) {
       throw regraCatalogada(validacao('Documento não admite Imposto Seletivo.', [{ field: 'tpDoc' }]), 'REG-032', 'impostoSeletivo');
@@ -584,8 +591,8 @@ export class CalculoTributosService {
       default: // SEM
         if (!ncmOk && !nbsOk) return;
         if (TRIO_RIGIDO.has(sigla)) {
-          if (sigla === 'NFSE' && ncmOk) throw validacao('NCM incompatível com o tipo de documento.', [{ field: 'ncm' }]);
-          if (sigla !== 'NFSE' && nbsOk) throw validacao('NBS incompatível com o tipo de documento.', [{ field: 'nbs' }]);
+          if (sigla === 'NFSE' && ncmOk) throw regraCatalogada(validacao('NCM incompatível com o tipo de documento.', [{ field: 'ncm' }]), 'REG-030');
+          if (sigla !== 'NFSE' && nbsOk) throw regraCatalogada(validacao('NBS incompatível com o tipo de documento.', [{ field: 'nbs' }]), 'REG-030');
           return;
         }
         // Modo PERMISSIVO: se há anexo, critica o valor informado.
@@ -798,7 +805,7 @@ export class CalculoTributosService {
       cst = item.tributacaoRegular.cst;
       cClassTrib = item.tributacaoRegular.cClassTrib;
     }
-    if (tratamento.possuiAjuste) throw interno(`Ajuste não implementado para a classificação ${cltrInfo.codigo}`);
+    if (tratamento.possuiAjuste) throw regraCatalogada(interno(`Ajuste não implementado para a classificação ${cltrInfo.codigo}`), 'CAL-007', 'cClassTrib');
     let valorPercentualReducao = null;
     if (tratamento.possuiPercentualReducao) {
       const p = this.percentuaisReducao.find(([cl, tbto, , ini, fim]) =>
