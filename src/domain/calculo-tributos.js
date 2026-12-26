@@ -122,20 +122,27 @@ export class CalculoTributosService {
         throw erro(`O cálculo contém ${violacoes.length} erro(s).`, 422, 'BUSINESS_VALIDATION', violacoes);
       }
     }
-    const data = this.#dataFatoGerador(input);
-    let uf = input.uf;
-    const municipio = this.#codigoMunicipio(input.municipio);
-    if (uf === null || uf === undefined) {
-      uf = this.#ufPorMunicipio(municipio);
-    }
-    this.#validarUf(uf);
-    this.#validarMunicipio(municipio, uf);
-    const tipoDfe = this.#buscarTipoDfe(input.tpDoc, data);
-    const itens = Array.isArray(input.itens) && input.itens.length ? input.itens : null;
-    if (!itens) throw campoInvalido('A operação deve informar ao menos um item.');
-    const tpEnteGov = input.gCompraGov?.tpEnteGov ?? null;
-    if (tpEnteGov !== null && ![1, 2, 3, 4, 5, 6].includes(tpEnteGov)) {
-      throw campoInvalido('Tipo de ente governamental inválido.');
+    let data, tipoDfe, tpEnteGov, itens;
+    try {
+      data = this.#dataFatoGerador(input);
+      let uf = input.uf;
+      const municipio = this.#codigoMunicipio(input.municipio);
+      if (uf === null || uf === undefined) {
+        uf = this.#ufPorMunicipio(municipio);
+      }
+      this.#validarUf(uf);
+      this.#validarMunicipio(municipio, uf);
+      tipoDfe = this.#buscarTipoDfe(input.tpDoc, data);
+      itens = Array.isArray(input.itens) && input.itens.length ? input.itens : null;
+      if (!itens) throw campoInvalido('A operação deve informar ao menos um item.');
+      tpEnteGov = input.gCompraGov?.tpEnteGov ?? null;
+      if (tpEnteGov !== null && ![1, 2, 3, 4, 5, 6].includes(tpEnteGov)) {
+        throw campoInvalido('Tipo de ente governamental inválido.');
+      }
+    } catch (error) {
+      if (!observabilidade || !(error instanceof ValidationError)) throw error;
+      const detalhe = this.#erroDetalhe(error, null);
+      throw erro(`O cálculo contém 1 erro(s).`, 422, 'BUSINESS_VALIDATION', [detalhe.erros[0]]);
     }
     const detalhes = itens.map((item, index) => {
       const nObj = item?.numero ?? (observabilidade ? index + 1 : null);
@@ -151,19 +158,7 @@ export class CalculoTributosService {
           : { nObj, tribCalc, calculoSimulado: item.aliquotasNominais != null };
       } catch (error) {
         if (!observabilidade) throw error;
-        const conhecida = error instanceof ValidationError && error.status < 500;
-        const marcador = error instanceof ValidationError ? error.codigoObservabilidade
-          ?? (error.code === 'BUSINESS_VALIDATION' ? 'REG-023' : error.code === 'INVALID_FIELD' ? 'REG-024' : null) : null;
-        const catalogada = marcador && errosRegCal.find(([codigo]) => codigo === marcador);
-        const codigoErro = catalogada ? catalogada[0] : conhecida ? error.code : 'CAL-999';
-        const estadoItem = codigoErro === 'CAL-007' ? 'NAO_IMPLEMENTADO'
-          : codigoErro.startsWith('CAL') || !conhecida ? 'FALHA_TECNICA' : 'INCONSISTENCIA_ENTRADA';
-        const campoErro = error instanceof ValidationError ? error.campoObservabilidade ?? error.details?.[0]?.field ?? null : null;
-        return {
-          nObj, estadoItem,
-          erros: [{ code: codigoErro, title: catalogada ? catalogada[1] : conhecida ? error.message : 'Falha técnica no cálculo.',
-            detail: catalogada || conhecida ? error.message : 'Não foi possível calcular o item.', pointer: `#/itens/${index}${campoErro ? `/${String(campoErro).replaceAll('.', '/')}` : ''}` }],
-        };
+        return { nObj, ...this.#erroDetalhe(error, index) };
       }
     });
     detalhes.sort((a, b) => (a.nObj ?? 0) - (b.nObj ?? 0));
@@ -171,6 +166,28 @@ export class CalculoTributosService {
       oper: this.#montarOperacao(input, tpEnteGov, data),
       objetos: detalhes,
       total: detalhes.some(item => item.tribCalc) ? { tribCalc: montarTotais(detalhes.filter(item => item.tribCalc)) } : null,
+    };
+  }
+
+  /**
+   * Converte uma exceção em ErroDetalhe de observabilidade (ProblemType Java).
+   * @param {Error} error exceção capturada.
+   * @param {number|null} index índice do item ou null para erro global.
+   */
+  #erroDetalhe(error, index) {
+    const conhecida = error instanceof ValidationError && error.status < 500;
+    const marcador = error instanceof ValidationError ? error.codigoObservabilidade
+      ?? (error.code === 'BUSINESS_VALIDATION' ? 'REG-023' : error.code === 'INVALID_FIELD' ? 'REG-024' : null) : null;
+    const catalogada = marcador && errosRegCal.find(([codigo]) => codigo === marcador);
+    const codigoErro = catalogada ? catalogada[0] : conhecida ? error.code : 'CAL-999';
+    const estadoItem = codigoErro === 'CAL-007' ? 'NAO_IMPLEMENTADO'
+      : codigoErro.startsWith('CAL') || !conhecida ? 'FALHA_TECNICA' : 'INCONSISTENCIA_ENTRADA';
+    const campoErro = error instanceof ValidationError ? error.campoObservabilidade ?? error.details?.[0]?.field ?? null : null;
+    const base = index === null ? '#' : `#/itens/${index}`;
+    return {
+      estadoItem,
+      erros: [{ code: codigoErro, title: catalogada ? catalogada[1] : conhecida ? error.message : 'Falha técnica no cálculo.',
+        detail: catalogada || conhecida ? error.message : 'Não foi possível calcular o item.', pointer: `${base}${campoErro ? `/${String(campoErro).replaceAll('.', '/')}` : ''}` }],
     };
   }
 

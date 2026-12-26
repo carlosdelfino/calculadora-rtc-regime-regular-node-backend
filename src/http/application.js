@@ -55,6 +55,8 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
       const path = new URL(request.url).pathname;
       const log = (level, event, extra = {}) => logger({ timestamp: new Date().toISOString(), source: 'http/application:fetch', level, event, requestId, ...extra });
       const json = (body, status = 200) => Response.json(body, { status });
+      const tipoErro = (code, url) => `${new URL(url).origin}/calculadora/observabilidade/erros?codigo=${encodeURIComponent(code)}`;
+      const comTipoErro = (detalhe, url) => ({ type: tipoErro(detalhe.code, url), ...detalhe });
       log('info', 'request.started', { method: request.method });
       let response;
       try {
@@ -72,9 +74,21 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
         } else if (['/calculadora/regime-geral', '/calculadora/observabilidade/regime-geral'].includes(path)) {
           if (request.method !== 'POST') throw new ValidationError('Use POST neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
           const observabilidade = path === '/calculadora/observabilidade/regime-geral';
-          const result = calculoTributosService.calcularRegimeGeral(await readJson(request), observabilidade);
-          if (observabilidade) log('info', 'calculation.batch-completed', { count: result.objetos.length, failed: result.objetos.filter(item => item.erros).length });
-          response = json({ ...result, nest_step: observabilidade ? 'Revise os estados e erros de cada item; o total é parcial e inclui somente itens calculados. Corrija as inconsistências antes de escriturar.' : 'Apuração conforme leiaute ROC; confira a memória de cálculo e os totais agregados antes de escriturar.' });
+          let result;
+          try {
+            result = calculoTributosService.calcularRegimeGeral(await readJson(request), observabilidade);
+          } catch (error) {
+            if (observabilidade && error.status === 422 && Array.isArray(error.details)) {
+              response = json({ errors: error.details.map(detalhe => comTipoErro(detalhe, request.url)), nest_step: 'Corrija os campos apontados antes de reenviar a operação; consulte o catálogo indicado em cada erro.' }, 422);
+            } else throw error;
+          }
+          if (!response) {
+            if (observabilidade) {
+              for (const objeto of result.objetos ?? []) for (const detalhe of objeto.erros ?? []) Object.assign(detalhe, { type: tipoErro(detalhe.code, request.url) });
+              log('info', 'calculation.batch-completed', { count: result.objetos.length, failed: result.objetos.filter(item => item.erros).length });
+            }
+            response = json({ ...result, nest_step: observabilidade ? 'Revise os estados e erros de cada item; o total é parcial e inclui somente itens calculados. Corrija as inconsistências antes de escriturar.' : 'Apuração conforme leiaute ROC; confira a memória de cálculo e os totais agregados antes de escriturar.' });
+          }
         } else if (path === '/calculadora/pedagio') {
           if (request.method !== 'POST') throw new ValidationError('Use POST neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
           const result = pedagioService.calculate(await readJson(request));
