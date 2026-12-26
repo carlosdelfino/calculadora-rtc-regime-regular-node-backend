@@ -111,6 +111,41 @@ test('RTC-043 observabilidade: estado por categoria e códigos restantes', () =>
   assert.equal(tecnica.total, null);
 });
 
+test('RTC-045 observabilidade HTTP: erros globais vêm como lista e todo erro tem type', async () => {
+  const app = createApplication();
+  const req = body => app.fetch(new Request('http://localhost/calculadora/observabilidade/regime-geral', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  }));
+  // Erro global de negócio (município inexistente) → 422 com lista errors[] no leiaute ErroDetalhe.
+  const global = await req({ ...OBS, municipio: 9999999, itens: [item()] });
+  assert.equal(global.status, 422);
+  const corpo = await global.json();
+  assert.ok(Array.isArray(corpo.errors));
+  assert.match(corpo.errors[0].code, /^REG-01[89]$/);
+  assert.equal(corpo.errors[0].pointer, '#/municipio');
+  assert.match(corpo.errors[0].type, /\/calculadora\/observabilidade\/erros\?codigo=REG-01[89]$/);
+  // Erro estrutural global (sem id/versao) → 422 com VAL na mesma forma.
+  const val = await req({ ...BASE, itens: [item()] });
+  assert.equal(val.status, 422);
+  assert.equal((await val.json()).errors[0].code.startsWith('VAL-'), true);
+  // Erros por item também carregam type no transporte HTTP.
+  const lote = await req({ ...OBS, itens: [item(), item({ numero: 2, cClassTrib: '999999' })] });
+  assert.equal(lote.status, 200);
+  const dados = await lote.json();
+  const falha = dados.objetos.find(o => o.nObj === 2);
+  assert.equal(falha.erros[0].code, 'REG-005');
+  assert.match(falha.erros[0].type, /codigo=REG-005$/);
+  // Endpoint convencional preserva o formato de erro HTTP simples.
+  const convencional = await createApplication().fetch(new Request('http://localhost/calculadora/regime-geral', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...BASE, municipio: 9999999, itens: [item()] }),
+  }));
+  assert.equal(convencional.status, 422);
+  const convencionalCorpo = await convencional.json();
+  assert.equal(convencionalCorpo.error.code, 'BUSINESS_VALIDATION');
+  assert.equal(convencionalCorpo.errors, undefined);
+});
+
 test('RTC-035 observabilidade: falha técnica é sanitizada e simulação tem estado próprio', () => {
   const service = new CalculoTributosService();
   service.classificacoes = { find() { throw new Error('diagnóstico privado'); } };
