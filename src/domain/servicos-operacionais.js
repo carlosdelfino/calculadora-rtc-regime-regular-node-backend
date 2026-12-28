@@ -115,3 +115,36 @@ export class VersaoOfflineService {
     };
   }
 }
+
+/**
+ * Catálogo de tipos de documento fiscal XML, port do enum TipoDocumento Java.
+ * Flags geracao/validacao replicam as listas do XMLController; a serialização
+ * JAXB e a validação XSD permanecem pendentes de porte.
+ */
+const TIPOS_DOCUMENTO_XML = [
+  { nome: 'NFe', mnemonico: 'nfe', versaoNotaTecnica: 'v1.36', geracao: true, validacao: true },
+  { nome: 'NFCe', mnemonico: 'nfce', versaoNotaTecnica: 'v1.36', geracao: true, validacao: true },
+  { nome: 'NFSe', mnemonico: 'nfse', versaoNotaTecnica: 'v1.01.03 - NT004', geracao: false, validacao: true },
+  { nome: 'CTe', mnemonico: 'cte', versaoNotaTecnica: 'v1.14a', geracao: true, validacao: true },
+  { nome: 'CTe Simplificado', mnemonico: 'cte-simplificado', versaoNotaTecnica: 'v1.14a', geracao: true, validacao: true },
+  { nome: 'BPe', mnemonico: 'bpe', versaoNotaTecnica: 'v1.14a', geracao: true, validacao: true },
+  { nome: 'BPeTM', mnemonico: 'bpe-tm', versaoNotaTecnica: 'v1.14a', geracao: true, validacao: true },
+  { nome: 'NF3E', mnemonico: 'nf3e', versaoNotaTecnica: 'v1.14a', geracao: true, validacao: true },
+];
+
+/**
+ * Lista os tipos de documento XML por operação, como getDocumentosGeracao e
+ * getDocumentosValidacao do XMLController Java (TipoDocumentoDTO: nome,
+ * mnemonico e versaoNotaTecnica).
+ */
+export class TiposXmlService {
+  /** @returns {Array<{nome:string,mnemonico:string,versaoNotaTecnica:string}>} Tipos com geração suportada. */
+  listarGeracao() {
+    return TIPOS_DOCUMENTO_XML.filter(t => t.geracao).map(({ geracao, validacao, ...dto }) => dto);
+  }
+
+  /** @returns {Array<{nome:string,mnemonico:string,versaoNotaTecnica:string}>} Tipos com validação suportada. */
+  listarValidacao() {
+    return TIPOS_DOCUMENTO_XML.filter(t => t.validacao).map(({ geracao, validacao, ...dto }) => dto);
+  }
+}

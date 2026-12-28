@@ -45,7 +45,7 @@ async function readJson(request) {
  * @param {object} [options] Serviços de mercadorias, unificado e NFS-e, logger estruturado e adaptador opcional de assets.
  * @returns {{fetch: function(Request): Promise<Response>}} Aplicação Fetch portável.
  */
-export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), nfseService = ServiceFactory.createBaseNfse(), pedagioService = ServiceFactory.createPedagio(), nfseApoioService = ServiceFactory.createNfseApoio(), dadosAbertosService = ServiceFactory.createDadosAbertos(), classificacoesService = ServiceFactory.createClassificacoesTributarias(), auxiliaresService = ServiceFactory.createDadosAbertosAuxiliares(), erroService = ServiceFactory.createErro(), downloadService = ServiceFactory.createDownload(), versaoOfflineService = ServiceFactory.createVersaoOffline(), calculoTributosService = ServiceFactory.createCalculoTributos(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
+export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), nfseService = ServiceFactory.createBaseNfse(), pedagioService = ServiceFactory.createPedagio(), nfseApoioService = ServiceFactory.createNfseApoio(), dadosAbertosService = ServiceFactory.createDadosAbertos(), classificacoesService = ServiceFactory.createClassificacoesTributarias(), auxiliaresService = ServiceFactory.createDadosAbertosAuxiliares(), erroService = ServiceFactory.createErro(), downloadService = ServiceFactory.createDownload(), versaoOfflineService = ServiceFactory.createVersaoOffline(), tiposXmlService = ServiceFactory.createTiposXml(), calculoTributosService = ServiceFactory.createCalculoTributos(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
   const schema = createOpenApi(service, unifiedService, nfseService, pedagioService, nfseApoioService, classificacoesService);
   const resolverDadosAbertos = criarRotasDadosAbertos({ dadosAbertosService, classificacoesService, auxiliaresService });
   return {
@@ -132,6 +132,13 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
             response = new Response(null, { status: 204 });
           } else {
             response = json({ downloadUrl, nest_step: 'A URL é a configuração vigente da plataforma; valide o destino antes de distribuir o artefato.' });
+          }
+        } else if (path === '/calculadora/xml/generate' || path === '/calculadora/xml/validate') {
+          if (request.method === 'GET' || request.method === 'HEAD') {
+            const tipos = path.endsWith('generate') ? tiposXmlService.listarGeracao() : tiposXmlService.listarValidacao();
+            response = json({ tipos, nest_step: 'Estes são os tipos suportados pelo Java para ' + (path.endsWith('generate') ? 'geração' : 'validação') + ' de XML; a geração e a validação efetivas (POST) ainda não foram portadas.' });
+          } else {
+            throw new ValidationError('Geração e validação de XML ainda não foram portadas; use GET para listar os tipos suportados.', [], 405, 'METHOD_NOT_ALLOWED');
           }
         } else if (path === '/versao/status') {
           if (!['GET', 'HEAD'].includes(request.method)) throw new ValidationError('Use GET neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');

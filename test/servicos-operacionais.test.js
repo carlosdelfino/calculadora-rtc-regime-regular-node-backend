@@ -87,3 +87,19 @@ test('RTC-030 versao status via HTTP: campos do VersaoOfflineOutput e nest_step'
   assert.ok(corpo.nest_step);
   assert.equal((await appLocal.fetch(new Request('http://localhost/versao/status', { method: 'POST' }))).status, 405);
 });
+
+test('RTC-047 tipos XML: listas de geração e validação conforme o enum Java', async () => {
+  const app = createApplication({ logger: () => {} });
+  const geracao = await app.fetch(new Request('http://localhost/calculadora/xml/generate'));
+  assert.equal(geracao.status, 200);
+  const g = await geracao.json();
+  assert.deepEqual(g.tipos.map(t => t.mnemonico), ['nfe', 'nfce', 'cte', 'cte-simplificado', 'bpe', 'bpe-tm', 'nf3e']);
+  assert.equal(g.tipos.every(t => t.nome && t.versaoNotaTecnica), true);
+  const validacao = await app.fetch(new Request('http://localhost/calculadora/xml/validate'));
+  const v = await validacao.json();
+  assert.equal(v.tipos.length, 8); // inclui nfse, exclusiva da validação
+  assert.ok(v.tipos.some(t => t.mnemonico === 'nfse'));
+  assert.ok(g.nest_step && v.nest_step);
+  // POST ainda não portado: informa pendência via 405.
+  assert.equal((await app.fetch(new Request('http://localhost/calculadora/xml/generate', { method: 'POST' }))).status, 405);
+});
