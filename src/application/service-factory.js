@@ -13,7 +13,7 @@ import { NfseApoioService } from '../domain/nfse-apoio.js';
 import { DadosAbertosService } from '../domain/dados-abertos.js';
 import { ClassificacoesTributariasService } from '../domain/classificacoes-tributarias.js';
 import { DadosAbertosAuxiliaresService } from '../domain/dados-abertos-auxiliares.js';
-import { ErroService, DownloadService, VersaoOfflineService } from '../domain/servicos-operacionais.js';
+import { ErroService, DownloadService, VersaoOfflineService, TiposXmlService } from '../domain/servicos-operacionais.js';
 import { CalculoTributosService } from '../domain/calculo-tributos.js';
 import pacote from '../../package.json' with { type: 'json' };
 
@@ -144,6 +144,14 @@ export class ServiceFactory {
       },
       ...deps,
     });
+  }
+
+  /**
+   * Constrói o serviço de listagem de tipos de documento XML.
+   * @returns {TiposXmlService} Catálogo estático portado do enum TipoDocumento Java.
+   */
+  static createTiposXml() {
+    return new TiposXmlService();
   }
 
   /**

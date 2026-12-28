@@ -87,6 +87,7 @@ Não armazene dados privados nessa pasta. Sem build, a API funciona e a página 
 - `GET /calculadora/dados-abertos/versao`
 - `GET /calculadora/observabilidade/erros?codigo=`
 - `GET /calculadora/download/url?platform=`
+- `GET /calculadora/xml/generate` e `GET /calculadora/xml/validate` (listagens de tipos; POST de geração/validação XML pendente → 405)
 - `GET /versao/status`
 - `GET /health`, `/openapi.json`, `/swagger` e `/redoc`
 
@@ -426,6 +427,7 @@ Siga os documentos do monorepo:
 |---|---|---|
 | 2026-12-24 | 0.13.0 | Observabilidade: estadoItem por categoria (CAL→FALHA_TECNICA, CAL-007→NAO_IMPLEMENTADO), REG-014/022 e fallbacks REG-023/024; RTC-043 validado |
 | 2026-12-26 | 0.14.0 | Observabilidade: erros globais (VAL e negócio) em 422 com `errors[]` no leiaute ErroDetalhe e `type` apontando o catálogo; erros por item ganham `type`; RTC-045/046 validados |
+| 2026-12-28 | 0.15.0 | Listagens de tipos de documento XML (`/calculadora/xml/generate|validate`) portadas do enum TipoDocumento Java; geração/validação XSD documentadas como pendentes; RTC-047 validado |
 | 2026-12-24 | 0.12.0 | Observabilidade: códigos REG-008 a REG-038 parcial e CAL-001/003/010 com ponteiros por campo (campoDefault Java); correção do resolvedor ad valorem do IS; RTC-041 validado |
 | 2026-12-07 | 0.11.0 | Apuração de tributos: POST /calculadora/regime-geral com pipeline CalculadoraService→MemoriaCalculoService, avaliador de expressões TRTR_* e decimal BigDecimal; RTC-032/033 validados |
 | 2026-12-06 | 0.10.0 | Serviços operacionais: catálogo de erros REG/CAL/VAL, URL de download por plataforma e status de versão offline; RTC-030 validado |
