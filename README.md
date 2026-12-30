@@ -18,7 +18,49 @@ e um **port** do projeto original em Java:
 
 `POST /calculadora/observabilidade/regime-geral`: mesma entrada da apuração convencional, saída por item com `estadoItem`, `tribCalc` ou `erros` (`code`, `title`, `detail`, `pointer`). HTTP 200 admite falhas individuais. O total inclui apenas sucessos e fica null sem itens calculados. Erros globais interrompem o lote. Acesso público, sem autenticação; Fetch independente do provedor, limite de 64 KiB e logs somente com contagens. OpenAPI/Swagger/ReDoc descrevem o contrato.
 
-Desde o pacote 12, a validação estrutural equivalente ao Bean Validation acumula todas as violações por item com códigos VAL (`domain/validacao-estrutural.js`); erros globais de validação ou de negócio interrompem com 422 e corpo `{ errors: [...] }` no leiaute ErroDetalhe (`type` apontando o catálogo, `title`, `code`, `pointer`, `detail`); erros por item também carregam `type`. O pacote 13 mapeia REG-001 a REG-006 com títulos de ProblemType Java no modo observabilidade, sem mudar os erros HTTP convencionais. O pacote 14 estende o mapeamento aos demais erros de negócio já alcançados (REG-008 a REG-013, REG-015/016, REG-018 a REG-021, REG-025 a REG-030, REG-032 a REG-038 e CAL-001/CAL-003/CAL-010) e adota o `campoDefault` do Java no pointer (ex.: `#/itens/1/baseCalculo`). Acumulação de múltiplos erros de negócio por item e XML permanecem pendentes. Valide com `npm test`; cenários RTC-035 em `test/calculo-tributos.test.js`.
+Desde o pacote 12, a validação estrutural equivalente ao Bean Validation acumula todas as violações por item com códigos VAL (`domain/validacao-estrutural.js`); erros globais de validação ou de negócio interrompem com 422 e corpo `{ errors: [...] }` no leiaute ErroDetalhe (`type` apontando o catálogo, `title`, `code`, `pointer`, `detail`); erros por item também carregam `type`. O pacote 13 mapeia REG-001 a REG-006 com títulos de ProblemType Java no modo observabilidade, sem mudar os erros HTTP convencionais. O pacote 14 estende o mapeamento aos demais erros de negócio já alcançados (REG-008 a REG-013, REG-015/016, REG-018 a REG-021, REG-025 a REG-030, REG-032 a REG-038 e CAL-001/CAL-003/CAL-010) e adota o `campoDefault` do Java no pointer (ex.: `#/itens/1/baseCalculo`). O fluxo de negócio retorna o primeiro erro por item, como o Java. Demais serializadores XML e validação XSD permanecem pendentes; o pacote 18 disponibiliza BPe normal. Valide com `npm test`; cenários RTC-035 em `test/calculo-tributos.test.js`.
+
+## Pacote 18 — geração do fragmento tributário BPe (0.16.0)
+
+`POST /calculadora/xml/generate?tipo=bpe` porta `BpeXmlService` e os tipos
+JAXB `bpe.normal`. Recebe um ROC com exatamente um item contendo
+`tribCalc.IBSCBS.CST` e `cClassTrib`. Serializa `infBPe` no namespace BPe,
+`ide/gCompraGov` opcional, `imp/IBSCBS`, grupos IBS UF/municipal/CBS,
+diferimento, devolução, redução, tributação regular, compra governamental e
+estorno. Campos fora do modelo XML são ignorados, como no mapeamento Java.
+
+O domínio `XmlBpeService` é criado por `ServiceFactory.createXmlBpe()`, sem
+I/O ou dependências de runtime. Strings decimais preservam a representação;
+`oper.gCompraGov.pRedutor` usa HALF_EVEN com 2 a 4 casas, como no Java.
+Códigos governamentais: `tpEnteGov` inteiro 1–6 e `tpOperGov` inteiro 1–5.
+
+Exemplo mínimo de serialização (não de validação fiscal):
+
+```http
+POST /calculadora/xml/generate?tipo=bpe
+Content-Type: application/json
+
+{"objetos":[{"nObj":1,"tribCalc":{"IBSCBS":{"CST":"000","cClassTrib":"000001"}}}]}
+```
+
+**Diferença deliberada do Java:** a resposta é JSON `{ tipo: "bpe", xml,
+nest_step }`, não `application/xml`, preservando a orientação da API Node.
+O campo `xml` contém somente o fragmento tributário: não é um bilhete completo,
+não é assinado, não é validado por XSD e não recalcula os tributos recebidos.
+O exemplo mínimo pode não atender ao XSD; serve para demonstrar o mapeamento.
+
+Acesso público, sem autenticação, nível de agente público e uso humano
+permitido. Corpo até 64 KiB; somente JSON, campos escalares de até 128
+caracteres compatíveis com XML 1.0, nomes de tags fixos e escape de texto.
+Entrada malformada retorna 422 `INVALID_ROC` com detalhes por campo; tipo
+omitido ou diferente de `bpe` retorna 422 `XML_TYPE_NOT_SUPPORTED`.
+Demais serializadores e `POST /calculadora/xml/validate` permanecem pendentes
+(este último retorna 405). Não há leitura de XML nem resolução de entidades.
+Logs contêm request ID, tipo, quantidade e status, nunca o ROC ou o XML.
+
+Validação RTC-049: `npm run test:coverage`, incluindo unidade, HTTP,
+limites de entrada e os adaptadores locais Worker/Vercel. Não foi executado
+um comparativo automatizado com o runtime Java nem validação XSD neste pacote.
 
 ## Requisitos
 
@@ -87,7 +129,8 @@ Não armazene dados privados nessa pasta. Sem build, a API funciona e a página 
 - `GET /calculadora/dados-abertos/versao`
 - `GET /calculadora/observabilidade/erros?codigo=`
 - `GET /calculadora/download/url?platform=`
-- `GET /calculadora/xml/generate` e `GET /calculadora/xml/validate` (listagens de tipos; POST de geração/validação XML pendente → 405)
+- `GET /calculadora/xml/generate` e `GET /calculadora/xml/validate` (catálogos Java)
+- `POST /calculadora/xml/generate?tipo=bpe` (fragmento tributário BPe; demais tipos e validação XSD pendentes)
 - `GET /versao/status`
 - `GET /health`, `/openapi.json`, `/swagger` e `/redoc`
 
@@ -427,6 +470,7 @@ Siga os documentos do monorepo:
 |---|---|---|
 | 2026-12-24 | 0.13.0 | Observabilidade: estadoItem por categoria (CAL→FALHA_TECNICA, CAL-007→NAO_IMPLEMENTADO), REG-014/022 e fallbacks REG-023/024; RTC-043 validado |
 | 2026-12-26 | 0.14.0 | Observabilidade: erros globais (VAL e negócio) em 422 com `errors[]` no leiaute ErroDetalhe e `type` apontando o catálogo; erros por item ganham `type`; RTC-045/046 validados |
+| 2026-12-30 | 0.16.0 | Fragmento XML BPe normal via POST e Factory; grupos opcionais, proteção do transporte e testes RTC-049 |
 | 2026-12-28 | 0.15.0 | Listagens de tipos de documento XML (`/calculadora/xml/generate|validate`) portadas do enum TipoDocumento Java; geração/validação XSD documentadas como pendentes; RTC-047 validado |
 | 2026-12-24 | 0.12.0 | Observabilidade: códigos REG-008 a REG-038 parcial e CAL-001/003/010 com ponteiros por campo (campoDefault Java); correção do resolvedor ad valorem do IS; RTC-041 validado |
 | 2026-12-07 | 0.11.0 | Apuração de tributos: POST /calculadora/regime-geral com pipeline CalculadoraService→MemoriaCalculoService, avaliador de expressões TRTR_* e decimal BigDecimal; RTC-032/033 validados |
