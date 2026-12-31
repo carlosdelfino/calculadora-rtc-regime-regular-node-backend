@@ -15,7 +15,7 @@ import { ClassificacoesTributariasService } from '../domain/classificacoes-tribu
 import { DadosAbertosAuxiliaresService } from '../domain/dados-abertos-auxiliares.js';
 import { ErroService, DownloadService, VersaoOfflineService, TiposXmlService } from '../domain/servicos-operacionais.js';
 import { CalculoTributosService } from '../domain/calculo-tributos.js';
-import { XmlBpeService } from '../domain/xml-bpe.js';
+import { XmlGeracaoService } from '../domain/xml-geracao.js';
 import pacote from '../../package.json' with { type: 'json' };
 
 /**
@@ -156,11 +156,11 @@ export class ServiceFactory {
   }
 
   /**
-   * Constrói o serializador BPe sem recursos externos ou estado compartilhado.
-   * @returns {XmlBpeService} Port do BpeXmlService Java para o domínio Node.
+   * Constrói o gerador XML dos sete documentos sem recursos externos ou estado compartilhado.
+   * @returns {XmlGeracaoService} Port do XmlService.gerarXml Java (Strategy por documento).
    */
-  static createXmlBpe() {
-    return new XmlBpeService();
+  static createXmlGeracao() {
+    return new XmlGeracaoService();
   }
 
   /**
