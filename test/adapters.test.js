@@ -41,6 +41,18 @@ test('RTC-008 RTC-012 base unificada conserva contrato e rejeições em Worker/V
   }
 });
 
+test('RTC-049 geração BPe preserva contrato em Worker e Vercel', async () => {
+  for (const adapter of [worker, vercel]) {
+    const send = body => adapter.fetch(new Request('http://localhost/calculadora/xml/generate?tipo=bpe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), {});
+    const response = await send({ objetos: [{ tribCalc: { IBSCBS: { CST: '000', cClassTrib: '000001' } } }] });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.match(body.xml, /<infBPe xmlns=/);
+    assert.ok(body.nest_step);
+    assert.equal((await send({ objetos: [] })).status, 422);
+  }
+});
+
 test('RTC-007 assets restringem caminhos, symlinks e fallback ao HTML', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'rtc-assets-'));
   t.after(() => rm(directory, { recursive: true, force: true }));

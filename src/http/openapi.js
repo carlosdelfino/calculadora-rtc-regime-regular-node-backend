@@ -23,7 +23,7 @@ export function createOpenApi(service, unifiedService, nfseService, pedagioServi
   const error = { type: 'object', required: ['error', 'nest_step'], properties: { error: { type: 'object', required: ['code', 'message', 'details'], properties: { code: { type: 'string' }, message: { type: 'string' }, details: { type: 'array', items: { type: 'object', properties: { field: { type: 'string' } } } } } }, nest_step: { type: 'string' } } };
   const json = schema => ({ 'application/json': { schema } });
   return {
-    openapi: '3.1.0', info: { title: 'RTC — Bases de cálculo e apuração (migração parcial)', version: '0.15.0', description: 'Homologação. Port de CalculadoraService (apuração regime geral), BaseCalculoService, BaseCalculoUnificadaService, BaseCalculoUnificadaNfseService, PedagioService, NfseService (apoio) e DadosAbertosService (localidades, nomenclaturas, situações e classificações tributárias) Java. Acesso público: sem autenticação, nível de agente público, utilizável por humanos. Valores retornados como strings decimais exatas; contrato não é substituto integral do Java.' },
+    openapi: '3.1.0', info: { title: 'RTC — Bases de cálculo e apuração (migração parcial)', version: '0.16.0', description: 'Homologação. Port de CalculadoraService (apuração regime geral), BaseCalculoService, BaseCalculoUnificadaService, BaseCalculoUnificadaNfseService, PedagioService, NfseService (apoio) e DadosAbertosService (localidades, nomenclaturas, situações e classificações tributárias) Java. Acesso público: sem autenticação, nível de agente público, utilizável por humanos. Valores retornados como strings decimais exatas; contrato não é substituto integral do Java.' },
     paths: { ...Object.fromEntries(calculationKinds.map(kind => {
       const definition = service.describe(kind);
       return [`/calculadora/base-calculo/${kind}`, { post: {
@@ -214,10 +214,11 @@ export function createOpenApi(service, unifiedService, nfseService, pedagioServi
       ...Object.fromEntries([
         ['/calculadora/observabilidade/erros', 'Descrição de um código de erro catalogado', 'codigo obrigatório; resolve REG/CAL de ProblemType e depois VAL de CodigoValidacao, como o ErroService Java; desconhecido retorna 404.', { name: 'codigo', in: 'query', required: true, schema: { type: 'string', example: 'REG-005' }, description: 'Código do catálogo (REG-###, CAL-### ou VAL-###).' }, { type: 'object', properties: { codigo: { type: 'string' }, titulo: { type: 'string' }, descricao: { type: 'string' }, nest_step: { type: 'string' } } }],
         ['/calculadora/download/url', 'URL de download por plataforma', 'platform obrigatório (case-insensitive, trim); desconhecida retorna 404 com a lista de disponíveis; plataforma sem URL configurada retorna 204, como o DownloadService Java sobre application.download.platforms (RTC_DOWNLOAD_PLATFORMS); oculto (@Hidden) no OpenAPI Java.', { name: 'platform', in: 'query', required: true, schema: { type: 'string', example: 'windows' }, description: 'Nome da plataforma configurada.' }, { type: 'object', properties: { downloadUrl: { type: 'string', format: 'uri' }, nest_step: { type: 'string' } }, extraResponses: { '204': { description: 'Plataforma existe, mas sem URL configurada.' } } }],
-        ['/calculadora/xml/generate', 'Tipos de documento XML geráveis', 'Listagem portada de TipoDocumento.getDocumentosGeracao (XMLController Java): nome, mnemonico e versaoNotaTecnica (TipoDocumentoDTO). O POST de geração JAXB permanece pendente e retorna 405 documentando a pendência.', null, { type: 'object', properties: { tipos: { type: 'array', items: { type: 'object', properties: { nome: { type: 'string' }, mnemonico: { type: 'string' }, versaoNotaTecnica: { type: 'string' } } } }, nest_step: { type: 'string' } } }],
+        ['/calculadora/xml/generate', 'Tipos de documento XML geráveis', 'Listagem portada de TipoDocumento.getDocumentosGeracao (XMLController Java): nome, mnemonico e versaoNotaTecnica (TipoDocumentoDTO). POST disponível apenas para tipo=bpe (fragmento tributário BPe normal, sem validação XSD ou assinatura); demais serializadores permanecem pendentes.', null, { type: 'object', properties: { tipos: { type: 'array', items: { type: 'object', properties: { nome: { type: 'string' }, mnemonico: { type: 'string' }, versaoNotaTecnica: { type: 'string' } } } }, nest_step: { type: 'string' } } }],
         ['/calculadora/xml/validate', 'Tipos de documento XML validáveis', 'Listagem portada de TipoDocumento.getDocumentosValidacao (XMLController Java): inclui nfse, exclusiva da validação. O POST de validação XSD permanece pendente e retorna 405.', null, { type: 'object', properties: { tipos: { type: 'array', items: { type: 'object', properties: { nome: { type: 'string' }, mnemonico: { type: 'string' }, versaoNotaTecnica: { type: 'string' } } } }, nest_step: { type: 'string' } } }],
         ['/versao/status', 'Comparativo de versões local × online', 'Modo offline do Java (VersaoOfflineController): compara versaoApp (por semver), versaoDb e dataVersaoDb locais com o /dados-abertos/versao remoto configurado por RTC_VERSAO_URL; falha remota devolve campos remotos nulos e indicadores falsos, sem propagar o erro.', null, { type: 'object', properties: { aplicacaoAtualizada: { type: 'boolean' }, dbAtualizada: { type: 'boolean' }, dataDbAtualizada: { type: 'boolean' }, versaoAplicacaoLocal: { type: 'string' }, versaoAplicacaoRemota: { type: 'string' }, versaoDbLocal: { type: 'string' }, versaoDbRemota: { type: 'string' }, dataDbLocal: { type: 'string' }, dataDbRemota: { type: 'string' }, nest_step: { type: 'string' } } }],
-      ].map(([path, summary, detalhe, parametro, schema]) => [path, { get: {
+      ].map(([path, summary, detalhe, parametro, schema]) => [path, {
+        ...(path === '/calculadora/xml/generate' ? { post: xmlBpePost(json, error) } : {}), get: {
         summary, security: [], 'x-agent-level': 'public', 'x-human-usable': true,
         description: `Serviço operacional portado do projeto Java (ErroService, DownloadService, VersaoOfflineService). ${detalhe}`,
         ...(parametro ? { parameters: [parametro] } : {}),
@@ -228,6 +229,33 @@ export function createOpenApi(service, unifiedService, nfseService, pedagioServi
         },
       } }])),
       ...classificacoesPaths(classificacoesService, json, error),
+    },
+  };
+}
+
+function xmlBpePost(json, error) {
+  return {
+    summary: 'Gera fragmento tributário BPe normal a partir de um ROC',
+    security: [], 'x-agent-level': 'public', 'x-human-usable': true,
+    description: 'Port de BpeXmlService e das classes JAXB bpe.normal: infBPe no namespace BPe, ide/gCompraGov opcional e imp/IBSCBS. Exatamente um item. Preserva ordem e strings decimais; ignora campos fora do modelo XML. Valida forma dos grupos, escalares de até 128 caracteres e caracteres XML 1.0, não conformidade fiscal ou XSD. pRedutor usa HALF_EVEN com 2 a 4 casas. Não recalcula tributos nem gera bilhete completo ou assinado. Diferença explícita do Java: resposta JSON {tipo, xml, nest_step}, em vez de application/xml, para preservar orientação da API Node. Limite de corpo: 64 KiB.',
+    parameters: [{ name: 'tipo', in: 'query', required: true, schema: { type: 'string', enum: ['bpe'] }, description: 'Somente BPe normal portado; outros tipos ou parâmetro ausente retornam 422 XML_TYPE_NOT_SUPPORTED.' }],
+    requestBody: { required: true, content: json({ type: 'object', required: ['objetos'], properties: {
+      objetos: { type: 'array', minItems: 1, maxItems: 1, items: { type: 'object', required: ['tribCalc'], properties: {
+        nObj: { type: 'integer' }, tribCalc: { type: 'object', required: ['IBSCBS'], properties: {
+          IBSCBS: { type: 'object', required: ['CST', 'cClassTrib'], properties: {
+            CST: { type: 'string', example: '000' }, cClassTrib: { type: 'string', example: '000001' },
+            indDoacao: { type: ['string', 'number'] }, gIBSCBS: { type: 'object', description: 'vBC, gIBSUF, gIBSMun, vIBS, gCBS, gTribRegular e gTribCompraGov na ordem JAXB. Grupos de tributo admitem gDif, gDevTrib e gRed.' },
+            gEstornoCred: { type: 'object', properties: { vIBSEstCred: { type: 'string' }, vCBSEstCred: { type: 'string' } } },
+          } },
+        } },
+      } } },
+      oper: { type: 'object', properties: { gCompraGov: { type: 'object', properties: {
+        tpEnteGov: { type: 'integer', minimum: 1, maximum: 6 }, pRedutor: { type: ['string', 'number'], description: 'Percentual de 0 a 100, até 20 casas na entrada.' }, tpOperGov: { type: 'integer', minimum: 1, maximum: 5 },
+      } } } },
+    } }) },
+    responses: {
+      '200': { description: 'Fragmento tributário sem validação XSD, assinatura ou nota completa.', content: json({ type: 'object', required: ['tipo', 'xml', 'nest_step'], properties: { tipo: { const: 'bpe' }, xml: { type: 'string' }, nest_step: { type: 'string' } } }) },
+      ...Object.fromEntries([400, 405, 413, 415, 422, 500].map(status => [status, { description: 'Erro seguro com code, message, details e nest_step. Entrada ROC inválida: INVALID_ROC.', content: json(error) }])),
     },
   };
 }
