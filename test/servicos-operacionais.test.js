@@ -101,5 +101,5 @@ test('RTC-047 tipos XML: listas de geração e validação conforme o enum Java'
   assert.ok(v.tipos.some(t => t.mnemonico === 'nfse'));
   assert.ok(g.nest_step && v.nest_step);
   // POST ainda não portado: informa pendência via 405.
-  assert.equal((await app.fetch(new Request('http://localhost/calculadora/xml/validate', { method: 'POST' }))).status, 405);
+  assert.equal((await app.fetch(new Request('http://localhost/calculadora/xml/validate', { method: 'PUT' }))).status, 405);
 });

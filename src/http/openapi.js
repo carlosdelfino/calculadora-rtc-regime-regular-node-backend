@@ -23,7 +23,7 @@ export function createOpenApi(service, unifiedService, nfseService, pedagioServi
   const error = { type: 'object', required: ['error', 'nest_step'], properties: { error: { type: 'object', required: ['code', 'message', 'details'], properties: { code: { type: 'string' }, message: { type: 'string' }, details: { type: 'array', items: { type: 'object', properties: { field: { type: 'string' } } } } } }, nest_step: { type: 'string' } } };
   const json = schema => ({ 'application/json': { schema } });
   return {
-    openapi: '3.1.0', info: { title: 'RTC — Bases de cálculo e apuração (migração parcial)', version: '0.17.0', description: 'Homologação. Port de CalculadoraService (apuração regime geral), BaseCalculoService, BaseCalculoUnificadaService, BaseCalculoUnificadaNfseService, PedagioService, NfseService (apoio) e DadosAbertosService (localidades, nomenclaturas, situações e classificações tributárias) Java. Acesso público: sem autenticação, nível de agente público, utilizável por humanos. Valores retornados como strings decimais exatas; contrato não é substituto integral do Java.' },
+    openapi: '3.1.0', info: { title: 'RTC — Bases de cálculo e apuração (migração parcial)', version: '0.18.0', description: 'Homologação. Port de CalculadoraService (apuração regime geral), BaseCalculoService, BaseCalculoUnificadaService, BaseCalculoUnificadaNfseService, PedagioService, NfseService (apoio) e DadosAbertosService (localidades, nomenclaturas, situações e classificações tributárias) Java. Acesso público: sem autenticação, nível de agente público, utilizável por humanos. Valores retornados como strings decimais exatas; contrato não é substituto integral do Java.' },
     paths: { ...Object.fromEntries(calculationKinds.map(kind => {
       const definition = service.describe(kind);
       return [`/calculadora/base-calculo/${kind}`, { post: {
@@ -215,10 +215,10 @@ export function createOpenApi(service, unifiedService, nfseService, pedagioServi
         ['/calculadora/observabilidade/erros', 'Descrição de um código de erro catalogado', 'codigo obrigatório; resolve REG/CAL de ProblemType e depois VAL de CodigoValidacao, como o ErroService Java; desconhecido retorna 404.', { name: 'codigo', in: 'query', required: true, schema: { type: 'string', example: 'REG-005' }, description: 'Código do catálogo (REG-###, CAL-### ou VAL-###).' }, { type: 'object', properties: { codigo: { type: 'string' }, titulo: { type: 'string' }, descricao: { type: 'string' }, nest_step: { type: 'string' } } }],
         ['/calculadora/download/url', 'URL de download por plataforma', 'platform obrigatório (case-insensitive, trim); desconhecida retorna 404 com a lista de disponíveis; plataforma sem URL configurada retorna 204, como o DownloadService Java sobre application.download.platforms (RTC_DOWNLOAD_PLATFORMS); oculto (@Hidden) no OpenAPI Java.', { name: 'platform', in: 'query', required: true, schema: { type: 'string', example: 'windows' }, description: 'Nome da plataforma configurada.' }, { type: 'object', properties: { downloadUrl: { type: 'string', format: 'uri' }, nest_step: { type: 'string' } }, extraResponses: { '204': { description: 'Plataforma existe, mas sem URL configurada.' } } }],
         ['/calculadora/xml/generate', 'Tipos de documento XML geráveis', 'Listagem portada de TipoDocumento.getDocumentosGeracao (XMLController Java): nome, mnemonico e versaoNotaTecnica (TipoDocumentoDTO). POST gera o grupo tributário XML dos sete tipos a partir do ROC.', null, { type: 'object', properties: { tipos: { type: 'array', items: { type: 'object', properties: { nome: { type: 'string' }, mnemonico: { type: 'string' }, versaoNotaTecnica: { type: 'string' } } } }, nest_step: { type: 'string' } } }],
-        ['/calculadora/xml/validate', 'Tipos de documento XML validáveis', 'Listagem portada de TipoDocumento.getDocumentosValidacao (XMLController Java): inclui nfse, exclusiva da validação. O POST de validação XSD permanece pendente e retorna 405.', null, { type: 'object', properties: { tipos: { type: 'array', items: { type: 'object', properties: { nome: { type: 'string' }, mnemonico: { type: 'string' }, versaoNotaTecnica: { type: 'string' } } } }, nest_step: { type: 'string' } } }],
+        ['/calculadora/xml/validate', 'Tipos de documento XML validáveis', 'Listagem portada de TipoDocumento.getDocumentosValidacao (XMLController Java): inclui nfse, exclusiva da validação. POST valida o XML contra o XSD grupo ou nota.', null, { type: 'object', properties: { tipos: { type: 'array', items: { type: 'object', properties: { nome: { type: 'string' }, mnemonico: { type: 'string' }, versaoNotaTecnica: { type: 'string' } } } }, nest_step: { type: 'string' } } }],
         ['/versao/status', 'Comparativo de versões local × online', 'Modo offline do Java (VersaoOfflineController): compara versaoApp (por semver), versaoDb e dataVersaoDb locais com o /dados-abertos/versao remoto configurado por RTC_VERSAO_URL; falha remota devolve campos remotos nulos e indicadores falsos, sem propagar o erro.', null, { type: 'object', properties: { aplicacaoAtualizada: { type: 'boolean' }, dbAtualizada: { type: 'boolean' }, dataDbAtualizada: { type: 'boolean' }, versaoAplicacaoLocal: { type: 'string' }, versaoAplicacaoRemota: { type: 'string' }, versaoDbLocal: { type: 'string' }, versaoDbRemota: { type: 'string' }, dataDbLocal: { type: 'string' }, dataDbRemota: { type: 'string' }, nest_step: { type: 'string' } } }],
       ].map(([path, summary, detalhe, parametro, schema]) => [path, {
-        ...(path === '/calculadora/xml/generate' ? { post: xmlGeracaoPost(json, error) } : {}), get: {
+        ...(path === '/calculadora/xml/generate' ? { post: xmlGeracaoPost(json, error) } : path === '/calculadora/xml/validate' ? { post: xmlValidacaoPost(json, error) } : {}), get: {
         summary, security: [], 'x-agent-level': 'public', 'x-human-usable': true,
         description: `Serviço operacional portado do projeto Java (ErroService, DownloadService, VersaoOfflineService). ${detalhe}`,
         ...(parametro ? { parameters: [parametro] } : {}),
@@ -229,6 +229,30 @@ export function createOpenApi(service, unifiedService, nfseService, pedagioServi
         },
       } }])),
       ...classificacoesPaths(classificacoesService, json, error),
+    },
+  };
+}
+
+/**
+ * Documenta a validação XSD dos oito documentos do XmlService Java.
+ * @param {function(object): object} json Envelope application/json.
+ * @param {object} error Esquema de erro seguro.
+ * @returns {object} Operação OpenAPI do POST /calculadora/xml/validate.
+ */
+function xmlValidacaoPost(json, error) {
+  return {
+    summary: 'Valida um XML fiscal contra o XSD grupo ou nota do documento',
+    security: [], 'x-agent-level': 'public', 'x-human-usable': true,
+    description: 'Port de XmlService.validarXml: valida contra grupo.xsd (grupo tributário, como o gerado por /calculadora/xml/generate) ou nota.xsd (documento completo) dos schemas oficiais empacotados no Java, compilados em src/data/xsd por scripts/gerar-esquemas-xsd.mjs. Parser e validador em JavaScript puro (sem DTD, entidades externas ou acesso a rede, como o parser endurecido do Java), portáveis para edge. Suporta sequence, choice, any (strict/lax/skip), extensões, whiteSpace, enumeration, pattern, length/minLength/maxLength, minInclusive, ID e unique. Retorna a primeira violação no formato do Java ("Erro na validação do XML: Erro na linha L, coluna C: cvc-...") com textos próprios em português que não repetem valores do documento; não verifica assinatura nem regras de negócio da SEFAZ. Diferença do Java: resposta JSON {valido, tipo, subtipo, nest_step} em vez do literal true. Limite de corpo: 1 MiB.',
+    parameters: [
+      { name: 'tipo', in: 'query', required: true, schema: { type: 'string', enum: ['nfe', 'nfce', 'nfse', 'cte', 'cte-simplificado', 'bpe', 'bpe-tm', 'nf3e'] }, description: 'Mnemonico do TipoDocumento, sem diferenciar maiúsculas. Desconhecido: 400 INVALID_PARAMETER.' },
+      { name: 'subtipo', in: 'query', required: true, schema: { type: 'string', enum: ['grupo', 'nota'] }, description: 'TipoXml: grupo (grupo tributário) ou nota (documento completo). Desconhecido: 400 INVALID_PARAMETER.' },
+    ],
+    requestBody: { required: true, content: { 'application/xml': { schema: { type: 'string' } }, 'text/xml': { schema: { type: 'string' } } } },
+    responses: {
+      '200': { description: 'XML válido contra o schema.', content: json({ type: 'object', required: ['valido', 'tipo', 'subtipo', 'nest_step'], properties: { valido: { const: true }, tipo: { type: 'string' }, subtipo: { type: 'string' }, nest_step: { type: 'string' } } }) },
+      '422': { description: 'XML_INVALIDO: details [{field: "xml", linha, coluna, regra}] com a regra cvc-* ou xml-bem-formado.', content: json(error) },
+      ...Object.fromEntries([400, 405, 413, 415, 500].map(status => [status, { description: 'Erro seguro com code, message, details e nest_step.', content: json(error) }])),
     },
   };
 }

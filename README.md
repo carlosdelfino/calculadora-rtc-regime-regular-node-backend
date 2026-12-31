@@ -20,6 +20,40 @@ e um **port** do projeto original em Java:
 
 Desde o pacote 12, a validação estrutural equivalente ao Bean Validation acumula todas as violações por item com códigos VAL (`domain/validacao-estrutural.js`); erros globais de validação ou de negócio interrompem com 422 e corpo `{ errors: [...] }` no leiaute ErroDetalhe (`type` apontando o catálogo, `title`, `code`, `pointer`, `detail`); erros por item também carregam `type`. O pacote 13 mapeia REG-001 a REG-006 com títulos de ProblemType Java no modo observabilidade, sem mudar os erros HTTP convencionais. O pacote 14 estende o mapeamento aos demais erros de negócio já alcançados (REG-008 a REG-013, REG-015/016, REG-018 a REG-021, REG-025 a REG-030, REG-032 a REG-038 e CAL-001/CAL-003/CAL-010) e adota o `campoDefault` do Java no pointer (ex.: `#/itens/1/baseCalculo`). O fluxo de negócio retorna o primeiro erro por item, como o Java. Demais serializadores XML e validação XSD permanecem pendentes; o pacote 18 disponibiliza BPe normal. Valide com `npm test`; cenários RTC-035 em `test/calculo-tributos.test.js`.
 
+## Pacote 20 — validação XML contra XSD (0.18.0)
+
+`POST /calculadora/xml/validate?tipo={nfe|nfce|nfse|cte|cte-simplificado|bpe|bpe-tm|nf3e}&subtipo={grupo|nota}`
+porta `XmlService.validarXml`. Corpo `application/xml` (ou `text/xml`), até 1 MiB.
+
+- **Schemas oficiais compilados:** `scripts/gerar-esquemas-xsd.mjs` lê os
+  `grupo.xsd`/`nota.xsd` do Java e seus includes/imports (inclusive xmldsig e
+  inclusões camaleão), remove anotações e grava `src/data/xsd/{tipo}.js`
+  (688 KB no total, ~12 KB gzip por documento), carregados sob demanda por
+  importação estática — portável para Workers/Vercel, sem leitura de arquivos.
+- **Parser seguro** (`domain/xml/parser-xml.js`): XML 1.0 com namespaces,
+  somente UTF-8, rejeita DOCTYPE/entidades (como o `disallow-doctype-decl` do
+  Java), limita profundidade e informa linha/coluna.
+- **Validador** (`domain/xml/validador-xsd.js`): sequence, choice, any
+  (strict/lax/skip, `##any`/`##other`), complexContent/simpleContent,
+  atributos (obrigatórios, fixos, não declarados), whiteSpace, enumeration,
+  pattern (tradução do dialeto XSD em `regex-xsd.js`), length/minLength/
+  maxLength (octetos para base64Binary), minInclusive, ID e unique. Casamento
+  determinístico (regra UPA), sem retrocesso; NF-e completa em ~10 ms.
+- **Resposta:** 200 `{ valido: true, tipo, subtipo, nest_step }` (o Java retorna
+  o literal `true`); 422 `XML_INVALIDO` com a mensagem no formato do Java
+  ("Erro na validação do XML: Erro na linha L, coluna C: cvc-...") e
+  `details [{ field: "xml", linha, coluna, regra }]`; 400 `INVALID_PARAMETER`
+  para tipo/subtipo desconhecido; 400 `INVALID_XML`; 415; 413.
+- **Diferenças conhecidas:** textos das mensagens são próprios (em português,
+  sem repetir valores do documento) e não os do Xerces; os códigos `cvc-*` e a
+  posição seguem a mesma convenção. Não verifica assinatura nem regras SEFAZ.
+
+Validação RTC-053: `test/xml-validacao.test.js` — os 17 XMLs válidos de
+`src/test/resources/xml` do Java (grupo e nota, 8 documentos) e os 7 gerados
+pelo pacote 19 passam; mutações cobrem padrão, enumeração, ordem, conteúdo
+incompleto, elemento/atributo extra, atributo obrigatório, texto indevido,
+maxOccurs 990, raiz/namespace, chave de acesso, unique de `nItem` e DOCTYPE.
+
 ## Pacote 19 — geração XML dos sete documentos (0.17.0)
 
 `POST /calculadora/xml/generate?tipo={nfe|nfce|cte|cte-simplificado|bpe|bpe-tm|nf3e}`
@@ -167,7 +201,8 @@ Não armazene dados privados nessa pasta. Sem build, a API funciona e a página 
 - `GET /calculadora/observabilidade/erros?codigo=`
 - `GET /calculadora/download/url?platform=`
 - `GET /calculadora/xml/generate` e `GET /calculadora/xml/validate` (catálogos Java)
-- `POST /calculadora/xml/generate?tipo=bpe` (fragmento tributário BPe; demais tipos e validação XSD pendentes)
+- `POST /calculadora/xml/validate?tipo=&subtipo=` (validação XSD grupo/nota)
+- `POST /calculadora/xml/generate?tipo=` (grupo tributário XML dos sete documentos)
 - `GET /versao/status`
 - `GET /health`, `/openapi.json`, `/swagger` e `/redoc`
 
@@ -507,6 +542,7 @@ Siga os documentos do monorepo:
 |---|---|---|
 | 2026-12-24 | 0.13.0 | Observabilidade: estadoItem por categoria (CAL→FALHA_TECNICA, CAL-007→NAO_IMPLEMENTADO), REG-014/022 e fallbacks REG-023/024; RTC-043 validado |
 | 2026-12-26 | 0.14.0 | Observabilidade: erros globais (VAL e negócio) em 422 com `errors[]` no leiaute ErroDetalhe e `type` apontando o catálogo; erros por item ganham `type`; RTC-045/046 validados |
+| 2026-12-31 | 0.18.0 | Validação XML contra XSD grupo/nota dos oito documentos com parser e validador em JavaScript puro; RTC-053 |
 | 2026-12-31 | 0.17.0 | Geração XML dos sete documentos com árvores JAXB geradas e paridade com os XMLs de referência do Java; RTC-051 |
 | 2026-12-30 | 0.16.0 | Fragmento XML BPe normal via POST e Factory; grupos opcionais, proteção do transporte e testes RTC-049 |
 | 2026-12-28 | 0.15.0 | Listagens de tipos de documento XML (`/calculadora/xml/generate|validate`) portadas do enum TipoDocumento Java; geração/validação XSD documentadas como pendentes; RTC-047 validado |
