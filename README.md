@@ -20,6 +20,43 @@ e um **port** do projeto original em Java:
 
 Desde o pacote 12, a validação estrutural equivalente ao Bean Validation acumula todas as violações por item com códigos VAL (`domain/validacao-estrutural.js`); erros globais de validação ou de negócio interrompem com 422 e corpo `{ errors: [...] }` no leiaute ErroDetalhe (`type` apontando o catálogo, `title`, `code`, `pointer`, `detail`); erros por item também carregam `type`. O pacote 13 mapeia REG-001 a REG-006 com títulos de ProblemType Java no modo observabilidade, sem mudar os erros HTTP convencionais. O pacote 14 estende o mapeamento aos demais erros de negócio já alcançados (REG-008 a REG-013, REG-015/016, REG-018 a REG-021, REG-025 a REG-030, REG-032 a REG-038 e CAL-001/CAL-003/CAL-010) e adota o `campoDefault` do Java no pointer (ex.: `#/itens/1/baseCalculo`). O fluxo de negócio retorna o primeiro erro por item, como o Java. Demais serializadores XML e validação XSD permanecem pendentes; o pacote 18 disponibiliza BPe normal. Valide com `npm test`; cenários RTC-035 em `test/calculo-tributos.test.js`.
 
+## Pacote 19 — geração XML dos sete documentos (0.17.0)
+
+`POST /calculadora/xml/generate?tipo={nfe|nfce|cte|cte-simplificado|bpe|bpe-tm|nf3e}`
+porta `XmlService.gerarXml` e os sete serializadores Java em
+`domain/xml-geracao.js` (`XmlGeracaoService`, Strategy por documento, criado por
+`ServiceFactory.createXmlGeracao()`). Substitui o `XmlBpeService` do pacote 18.
+
+- **Modelos gerados, não transcritos:** `scripts/gerar-esquemas-xml.mjs` lê as
+  classes JAXB (`propOrder`, campos, `@XmlAttribute`, listas, enums) e grava
+  `src/data/xml-esquemas.js`. Reexecute após mudanças nos modelos Java:
+  `node scripts/gerar-esquemas-xml.mjs ../../calculadora-rtc-regime-regular-java`.
+- **Paridade verificada:** para o ROC `entradas/xml/entrada.json` do Java, os
+  sete XMLs são idênticos byte a byte aos de referência (`entradas/xml/*.xml`,
+  copiados em `test/fixtures/java-xml/`), exceto pela normalização CRLF→LF.
+  Saída com recuo de 2 espaços e declaração `standalone="yes"`, como o JAXB;
+  o pacote 18 gerava XML compacto e passou a seguir o mesmo formato.
+- **Regras dos serviços Java:** cte, cte-simplificado, bpe e bpe-tm exigem
+  exatamente um item; nfe, nfce, bpe-tm e nf3e exigem `total.tribCalc`; nfce
+  não tem `ide`; `nObj` vira `nItem` (NF-e, NFC-e, NF3e) ou `nViagem` (BPe TM);
+  NF3e agrupa todos os itens em um único `NFdet` e BPe TM em um `detBPeTM`.
+- **Formatação numérica:** textos são preservados. Números JSON (como os que
+  o `/calculadora/regime-geral` do Node devolve) são formatados pelos
+  serializers do ROC Java: `v*` com 2 casas, `p*`/`adRem*`/`qBCMono*` com 2 a 4,
+  `qTrib` inteiro ou 4 casas (HALF_EVEN). Assim o ROC do Node gera o mesmo XML
+  que o ROC textual do Java.
+- **Formato de resposta:** JSON `{ tipo, xml, nest_step }` por padrão; com
+  `Accept: application/xml`, o XML bruto (como o Java) e a orientação em
+  `x-nest-step` (URL-encoded). Mnemonico sem diferenciar maiúsculas.
+- **Segurança:** tags fixas pela árvore gerada, escape de texto e atributos,
+  escalares até 128 caracteres XML 1.0, sem notação exponencial, enum
+  `indDoacao` (NF3e) e competência `AAAA-MM`. Erros 422 `INVALID_ROC`/
+  `XML_TYPE_NOT_SUPPORTED` com o campo, sem ecoar valores; logs só com tipo e
+  formato. Guarda mais estrita que o Java: exige IBSCBS com CST e cClassTrib.
+
+Validação RTC-051: `test/xml-geracao.test.js` (vetores Java, ROC numérico,
+cardinalidade, escape, HTTP JSON/XML e ROC do regime-geral do Node).
+
 ## Pacote 18 — geração do fragmento tributário BPe (0.16.0)
 
 `POST /calculadora/xml/generate?tipo=bpe` porta `BpeXmlService` e os tipos
@@ -470,6 +507,7 @@ Siga os documentos do monorepo:
 |---|---|---|
 | 2026-12-24 | 0.13.0 | Observabilidade: estadoItem por categoria (CAL→FALHA_TECNICA, CAL-007→NAO_IMPLEMENTADO), REG-014/022 e fallbacks REG-023/024; RTC-043 validado |
 | 2026-12-26 | 0.14.0 | Observabilidade: erros globais (VAL e negócio) em 422 com `errors[]` no leiaute ErroDetalhe e `type` apontando o catálogo; erros por item ganham `type`; RTC-045/046 validados |
+| 2026-12-31 | 0.17.0 | Geração XML dos sete documentos com árvores JAXB geradas e paridade com os XMLs de referência do Java; RTC-051 |
 | 2026-12-30 | 0.16.0 | Fragmento XML BPe normal via POST e Factory; grupos opcionais, proteção do transporte e testes RTC-049 |
 | 2026-12-28 | 0.15.0 | Listagens de tipos de documento XML (`/calculadora/xml/generate|validate`) portadas do enum TipoDocumento Java; geração/validação XSD documentadas como pendentes; RTC-047 validado |
 | 2026-12-24 | 0.12.0 | Observabilidade: códigos REG-008 a REG-038 parcial e CAL-001/003/010 com ponteiros por campo (campoDefault Java); correção do resolvedor ad valorem do IS; RTC-041 validado |

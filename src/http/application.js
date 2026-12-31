@@ -45,7 +45,7 @@ async function readJson(request) {
  * @param {object} [options] Serviços de mercadorias, unificado e NFS-e, logger estruturado e adaptador opcional de assets.
  * @returns {{fetch: function(Request): Promise<Response>}} Aplicação Fetch portável.
  */
-export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), nfseService = ServiceFactory.createBaseNfse(), pedagioService = ServiceFactory.createPedagio(), nfseApoioService = ServiceFactory.createNfseApoio(), dadosAbertosService = ServiceFactory.createDadosAbertos(), classificacoesService = ServiceFactory.createClassificacoesTributarias(), auxiliaresService = ServiceFactory.createDadosAbertosAuxiliares(), erroService = ServiceFactory.createErro(), downloadService = ServiceFactory.createDownload(), versaoOfflineService = ServiceFactory.createVersaoOffline(), tiposXmlService = ServiceFactory.createTiposXml(), xmlBpeService = ServiceFactory.createXmlBpe(), calculoTributosService = ServiceFactory.createCalculoTributos(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
+export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), nfseService = ServiceFactory.createBaseNfse(), pedagioService = ServiceFactory.createPedagio(), nfseApoioService = ServiceFactory.createNfseApoio(), dadosAbertosService = ServiceFactory.createDadosAbertos(), classificacoesService = ServiceFactory.createClassificacoesTributarias(), auxiliaresService = ServiceFactory.createDadosAbertosAuxiliares(), erroService = ServiceFactory.createErro(), downloadService = ServiceFactory.createDownload(), versaoOfflineService = ServiceFactory.createVersaoOffline(), tiposXmlService = ServiceFactory.createTiposXml(), xmlGeracaoService = ServiceFactory.createXmlGeracao(), calculoTributosService = ServiceFactory.createCalculoTributos(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
   const schema = createOpenApi(service, unifiedService, nfseService, pedagioService, nfseApoioService, classificacoesService);
   const resolverDadosAbertos = criarRotasDadosAbertos({ dadosAbertosService, classificacoesService, auxiliaresService });
   return {
@@ -136,14 +136,15 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
         } else if (path === '/calculadora/xml/generate' || path === '/calculadora/xml/validate') {
           if (request.method === 'GET' || request.method === 'HEAD') {
             const tipos = path.endsWith('generate') ? tiposXmlService.listarGeracao() : tiposXmlService.listarValidacao();
-            response = json({ tipos, nest_step: 'Catálogo do Java. No Node, somente POST /calculadora/xml/generate?tipo=bpe está disponível: gera fragmento tributário sem assinatura nem validação XSD. Os demais serializadores e a validação permanecem pendentes.' });
+            response = json({ tipos, nest_step: path.endsWith('generate') ? 'Use POST /calculadora/xml/generate?tipo={mnemonico} com o ROC de /calculadora/regime-geral para gerar o grupo tributário XML.' : 'Validação XSD ainda não portada; use os mnemonicos para consultar o suporte do Java.' });
           } else if (path.endsWith('generate') && request.method === 'POST') {
-            const tipo = new URL(request.url).searchParams.get('tipo');
-            const xml = xmlBpeService.gerar(await readJson(request), tipo);
-            response = json({ tipo: 'bpe', xml, nest_step: 'Fragmento tributário BPe, não um bilhete completo ou assinado. Revise os valores e valide o documento completo no schema oficial antes de usar.' });
-            log('info', 'xml.generated', { tipo: 'bpe', count: 1 });
+            const { tipo, xml } = xmlGeracaoService.gerar(await readJson(request), new URL(request.url).searchParams.get('tipo'));
+            const orientacao = `Grupo tributário XML ${tipo} gerado do ROC, sem recálculo nem assinatura. Valide-o em POST /calculadora/xml/validate?tipo=${tipo}&subtipo=grupo antes de compor o documento completo.`;
+            const querXml = /application\/xml/i.test(request.headers.get('accept') ?? '') && !/application\/json/i.test(request.headers.get('accept') ?? '');
+            response = querXml ? new Response(xml, { headers: { 'content-type': 'application/xml; charset=utf-8', 'x-nest-step': encodeURIComponent(orientacao) } }) : json({ tipo, xml, nest_step: orientacao });
+            log('info', 'xml.generated', { tipo, formato: querXml ? 'xml' : 'json' });
           } else {
-            throw new ValidationError('Use GET para listar tipos; POST de geração aceita somente tipo=bpe. Validação XML ainda não portada.', [], 405, 'METHOD_NOT_ALLOWED');
+            throw new ValidationError('Use GET para listar tipos ou POST em /calculadora/xml/generate. Validação XML ainda não portada.', [], 405, 'METHOD_NOT_ALLOWED');
           }
         } else if (path === '/versao/status') {
           if (!['GET', 'HEAD'].includes(request.method)) throw new ValidationError('Use GET neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
