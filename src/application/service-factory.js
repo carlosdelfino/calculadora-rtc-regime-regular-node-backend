@@ -16,6 +16,7 @@ import { DadosAbertosAuxiliaresService } from '../domain/dados-abertos-auxiliare
 import { ErroService, DownloadService, VersaoOfflineService, TiposXmlService } from '../domain/servicos-operacionais.js';
 import { CalculoTributosService } from '../domain/calculo-tributos.js';
 import { XmlGeracaoService } from '../domain/xml-geracao.js';
+import { XmlValidacaoService } from '../domain/xml-validacao.js';
 import pacote from '../../package.json' with { type: 'json' };
 
 /**
@@ -161,6 +162,14 @@ export class ServiceFactory {
    */
   static createXmlGeracao() {
     return new XmlGeracaoService();
+  }
+
+  /**
+   * Constrói o validador XSD com cache próprio de catálogos imutáveis por documento.
+   * @returns {XmlValidacaoService} Port do XmlService.validarXml Java, sem I/O de arquivos.
+   */
+  static createXmlValidacao() {
+    return new XmlValidacaoService();
   }
 
   /**

@@ -10,12 +10,17 @@ import { ValidationError, calculationKinds } from '../domain/base-calculo.js';
 import { createOpenApi, documentationPage } from './openapi.js';
 import { criarRotasDadosAbertos, CACHE_DADOS_ABERTOS } from './dados-abertos-rotas.js';
 
-async function readJson(request) {
-  if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
-    throw new ValidationError('Use Content-Type application/json.', [], 415, 'UNSUPPORTED_MEDIA_TYPE');
-  }
+/**
+ * Lê o corpo com limite de bytes e decodificação UTF-8 estrita, sem bufferizar além do limite.
+ * @param {Request} request Requisição Fetch.
+ * @param {number} limite Máximo de bytes aceitos.
+ * @param {string} rotulo Nome do formato para a mensagem de erro.
+ * @returns {Promise<string>} Texto decodificado.
+ * @throws {ValidationError} 400 sem corpo ou UTF-8 inválido; 413 acima do limite.
+ */
+async function readText(request, limite, rotulo) {
   const reader = request.body?.getReader();
-  if (!reader) throw new ValidationError('Corpo JSON obrigatório.', [], 400, 'INVALID_JSON');
+  if (!reader) throw new ValidationError(`Corpo ${rotulo} obrigatório.`, [], 400, rotulo === 'JSON' ? 'INVALID_JSON' : 'INVALID_XML');
   const chunks = [];
   let length = 0;
   try {
@@ -23,9 +28,9 @@ async function readJson(request) {
       const { value, done } = await reader.read();
       if (done) break;
       length += value.byteLength;
-      if (length > 65536) {
+      if (length > limite) {
         await reader.cancel();
-        throw new ValidationError('Corpo excede 64 KiB.', [], 413, 'PAYLOAD_TOO_LARGE');
+        throw new ValidationError(`Corpo excede ${limite / 1024} KiB.`, [], 413, 'PAYLOAD_TOO_LARGE');
       }
       chunks.push(value);
     }
@@ -35,8 +40,29 @@ async function readJson(request) {
   const bytes = new Uint8Array(length);
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch { throw new ValidationError(`${rotulo} inválido: UTF-8 malformado.`, [], 400, rotulo === 'JSON' ? 'INVALID_JSON' : 'INVALID_XML'); }
+}
+
+const mediaType = request => request.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+
+async function readJson(request) {
+  if (mediaType(request) !== 'application/json') {
+    throw new ValidationError('Use Content-Type application/json.', [], 415, 'UNSUPPORTED_MEDIA_TYPE');
+  }
+  const texto = await readText(request, 65536, 'JSON');
+  try { return JSON.parse(texto); }
   catch { throw new ValidationError('JSON inválido.', [], 400, 'INVALID_JSON'); }
+}
+
+/** Limite de XML: as notas de referência do Java têm até 12 KiB; 1 MiB cobre NF-e com 990 itens. */
+const LIMITE_XML = 1024 * 1024;
+
+async function readXml(request) {
+  if (!['application/xml', 'text/xml'].includes(mediaType(request))) {
+    throw new ValidationError('Use Content-Type application/xml.', [], 415, 'UNSUPPORTED_MEDIA_TYPE');
+  }
+  return readText(request, LIMITE_XML, 'XML');
 }
 
 /**
@@ -45,7 +71,7 @@ async function readJson(request) {
  * @param {object} [options] Serviços de mercadorias, unificado e NFS-e, logger estruturado e adaptador opcional de assets.
  * @returns {{fetch: function(Request): Promise<Response>}} Aplicação Fetch portável.
  */
-export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), nfseService = ServiceFactory.createBaseNfse(), pedagioService = ServiceFactory.createPedagio(), nfseApoioService = ServiceFactory.createNfseApoio(), dadosAbertosService = ServiceFactory.createDadosAbertos(), classificacoesService = ServiceFactory.createClassificacoesTributarias(), auxiliaresService = ServiceFactory.createDadosAbertosAuxiliares(), erroService = ServiceFactory.createErro(), downloadService = ServiceFactory.createDownload(), versaoOfflineService = ServiceFactory.createVersaoOffline(), tiposXmlService = ServiceFactory.createTiposXml(), xmlGeracaoService = ServiceFactory.createXmlGeracao(), calculoTributosService = ServiceFactory.createCalculoTributos(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
+export function createApplication({ service = ServiceFactory.createBaseCalculo(), unifiedService = ServiceFactory.createBaseUnificada(), nfseService = ServiceFactory.createBaseNfse(), pedagioService = ServiceFactory.createPedagio(), nfseApoioService = ServiceFactory.createNfseApoio(), dadosAbertosService = ServiceFactory.createDadosAbertos(), classificacoesService = ServiceFactory.createClassificacoesTributarias(), auxiliaresService = ServiceFactory.createDadosAbertosAuxiliares(), erroService = ServiceFactory.createErro(), downloadService = ServiceFactory.createDownload(), versaoOfflineService = ServiceFactory.createVersaoOffline(), tiposXmlService = ServiceFactory.createTiposXml(), xmlGeracaoService = ServiceFactory.createXmlGeracao(), xmlValidacaoService = ServiceFactory.createXmlValidacao(), calculoTributosService = ServiceFactory.createCalculoTributos(), logger = entry => console.log(JSON.stringify(entry)), assets } = {}) {
   const schema = createOpenApi(service, unifiedService, nfseService, pedagioService, nfseApoioService, classificacoesService);
   const resolverDadosAbertos = criarRotasDadosAbertos({ dadosAbertosService, classificacoesService, auxiliaresService });
   return {
@@ -136,15 +162,20 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
         } else if (path === '/calculadora/xml/generate' || path === '/calculadora/xml/validate') {
           if (request.method === 'GET' || request.method === 'HEAD') {
             const tipos = path.endsWith('generate') ? tiposXmlService.listarGeracao() : tiposXmlService.listarValidacao();
-            response = json({ tipos, nest_step: path.endsWith('generate') ? 'Use POST /calculadora/xml/generate?tipo={mnemonico} com o ROC de /calculadora/regime-geral para gerar o grupo tributário XML.' : 'Validação XSD ainda não portada; use os mnemonicos para consultar o suporte do Java.' });
+            response = json({ tipos, nest_step: path.endsWith('generate') ? 'Use POST /calculadora/xml/generate?tipo={mnemonico} com o ROC de /calculadora/regime-geral para gerar o grupo tributário XML.' : 'Use POST /calculadora/xml/validate?tipo={mnemonico}&subtipo={grupo|nota} com o XML (application/xml) para validá-lo contra o XSD.' });
           } else if (path.endsWith('generate') && request.method === 'POST') {
             const { tipo, xml } = xmlGeracaoService.gerar(await readJson(request), new URL(request.url).searchParams.get('tipo'));
             const orientacao = `Grupo tributário XML ${tipo} gerado do ROC, sem recálculo nem assinatura. Valide-o em POST /calculadora/xml/validate?tipo=${tipo}&subtipo=grupo antes de compor o documento completo.`;
             const querXml = /application\/xml/i.test(request.headers.get('accept') ?? '') && !/application\/json/i.test(request.headers.get('accept') ?? '');
             response = querXml ? new Response(xml, { headers: { 'content-type': 'application/xml; charset=utf-8', 'x-nest-step': encodeURIComponent(orientacao) } }) : json({ tipo, xml, nest_step: orientacao });
             log('info', 'xml.generated', { tipo, formato: querXml ? 'xml' : 'json' });
+          } else if (request.method === 'POST') {
+            const parametros = new URL(request.url).searchParams;
+            const resultado = await xmlValidacaoService.validar(await readXml(request), parametros.get('tipo'), parametros.get('subtipo'));
+            response = json({ ...resultado, nest_step: `XML válido contra o schema ${resultado.subtipo} de ${resultado.tipo}. A validação XSD não substitui regras de negócio da SEFAZ nem verifica assinatura.` });
+            log('info', 'xml.validated', { tipo: resultado.tipo, subtipo: resultado.subtipo, valido: true });
           } else {
-            throw new ValidationError('Use GET para listar tipos ou POST em /calculadora/xml/generate. Validação XML ainda não portada.', [], 405, 'METHOD_NOT_ALLOWED');
+            throw new ValidationError('Use GET para listar tipos ou POST para gerar/validar XML.', [], 405, 'METHOD_NOT_ALLOWED');
           }
         } else if (path === '/versao/status') {
           if (!['GET', 'HEAD'].includes(request.method)) throw new ValidationError('Use GET neste endpoint.', [], 405, 'METHOD_NOT_ALLOWED');
@@ -185,7 +216,7 @@ export function createApplication({ service = ServiceFactory.createBaseCalculo()
       if (!headers.has('cache-control')) headers.set('cache-control', 'no-store');
       if (response.status === 405) {
         const soPost = path.startsWith('/calculadora/base-calculo/') || ['/calculadora/pedagio', '/calculadora/regime-geral', '/calculadora/observabilidade/regime-geral', '/calculadora/nfse/base-calculo', '/calculadora/nfse/indicador-operacao/validate'].includes(path);
-        headers.set('allow', path === '/calculadora/xml/generate' ? 'GET, HEAD, POST' : soPost ? 'POST' : 'GET, HEAD');
+        headers.set('allow', ['/calculadora/xml/generate', '/calculadora/xml/validate'].includes(path) ? 'GET, HEAD, POST' : soPost ? 'POST' : 'GET, HEAD');
       }
       log('info', 'request.completed', { status: response.status, durationMs: Date.now() - started });
       return new Response(request.method === 'HEAD' ? null : response.body, { status: response.status, headers });
