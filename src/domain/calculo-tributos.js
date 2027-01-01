@@ -30,8 +30,11 @@ import { validarItem, validarOperacao } from './validacao-estrutural.js';
 import { errosRegCal } from '../data/catalogo-erros.js';
 
 const TRIBUTO = { IS: 1, CBS: 2, IBS_UF: 3, IBS_MUN: 4 };
-const ANO_MIN_ALIQUOTAS_NOMINAIS = 2027;
+/** ANO_LIMITE_SUPERIOR_ALIQUOTAS_NOMINAIS do Java 1.8.0: nominais proibidas até 2027 e exigidas a partir de 2028. */
+const ANO_MIN_ALIQUOTAS_NOMINAIS = 2028;
 const ANO_MIN_COMPRA_GOV = 2027;
+/** TipoEnteGovernamental.tipoEnteEquivalente do Java: 1 União, 2/3 Estado, 4/5/6 Município. */
+const ENTE_EQUIVALENTE = Object.freeze({ 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4 });
 const TRIO_RIGIDO = new Set(['NFE', 'NFCE', 'NFSE']);
 const NCM_APLICAVEL = new Set(['NFSE', 'NFE', 'NFCE']);
 const NBS_APLICAVEL = new Set(['NFSE']);
@@ -138,6 +141,11 @@ export class CalculoTributosService {
       tpEnteGov = input.gCompraGov?.tpEnteGov ?? null;
       if (tpEnteGov !== null && ![1, 2, 3, 4, 5, 6].includes(tpEnteGov)) {
         throw campoInvalido('Tipo de ente governamental inválido.');
+      }
+      // TipoOperacaoGovernamental do Java aceita 1 a 5; outro código é rejeitado na desserialização (4xx).
+      const tpOperGov = input.gCompraGov?.tpOperGov ?? null;
+      if (tpOperGov !== null && ![1, 2, 3, 4, 5].includes(tpOperGov)) {
+        throw campoInvalido('Tipo de operação governamental inválido.');
       }
     } catch (error) {
       if (!observabilidade || !(error instanceof ValidationError)) throw error;
@@ -354,7 +362,7 @@ export class CalculoTributosService {
     const ano = Number(data.slice(0, 4));
     if (ano < ANO_MIN_ALIQUOTAS_NOMINAIS) {
       if (informou(item.aliquotasNominais)) {
-        throw regraCatalogada(validacao('Alíquotas nominais não são admitidas antes de 2027.', [{ field: 'aliquotasNominais' }]), 'REG-036');
+        throw regraCatalogada(validacao('Alíquotas nominais não são admitidas antes de 2028.', [{ field: 'aliquotasNominais' }]), 'REG-036');
       }
       return;
     }
@@ -362,7 +370,7 @@ export class CalculoTributosService {
     if (!situacao?.inGrupoIbsCbs) return;
     const a = item.aliquotasNominais;
     if (!a || a.cbs == null || a.ibsEstadual == null || a.ibsMunicipal == null) {
-      throw regraCatalogada(validacao('Alíquotas nominais de CBS, IBS estadual e municipal são obrigatórias a partir de 2027.', [{ field: 'aliquotasNominais' }]), 'REG-037');
+      throw regraCatalogada(validacao('Alíquotas nominais de CBS, IBS estadual e municipal são obrigatórias a partir de 2028.', [{ field: 'aliquotasNominais' }]), 'REG-037');
     }
   }
 
@@ -455,9 +463,7 @@ export class CalculoTributosService {
       this.#validarCltrCst(cltrIs, item.impostoSeletivo.cst, 'Imposto Seletivo');
     }
     const aliquotaIs = this.#analisarAliquotaImpostoSeletivo(item, data);
-    if (item.impostoSeletivo && !this.#existeIncidenciaIs(item, data)) {
-      throw regraCatalogada(validacao('Dados do Imposto Seletivo informados indevidamente.', [{ field: 'impostoSeletivo' }]), 'REG-014');
-    }
+    // Java 1.8.0: grupo impostoSeletivo sem incidência não gera mais REG-014; é validado (CST/cClassTrib) e ignorado no cálculo.
     const siglaNorm = tipoDfe ? normalizarSigla(tipoDfe.sigla) : null;
     if (tipoDfe && !IS_APLICAVEL.has(siglaNorm) && aliquotaIs !== null) {
       throw regraCatalogada(validacao('Documento não admite Imposto Seletivo.', [{ field: 'tpDoc' }]), 'REG-032', 'impostoSeletivo');
@@ -1038,7 +1044,7 @@ export class CalculoTributosService {
   #montarIbsCbs(item, cbs, ibsUF, ibsMun, tpEnteGov, data) {
     const monofasia = this.#montarMonofasia(cbs, ibsUF, ibsMun);
     const gIBSCBS = monofasia === null ? this.#montarGIBSCBS(cbs, ibsUF, ibsMun, tpEnteGov, data) : null;
-    if (!gIBSCBS && !monofasia) return null;
+    // CalculoTributoService.getIBSCBS sempre emite CST e cClassTrib, mesmo sem grupo calculado (ex.: CST 400/410).
     return {
       CST: item.cst, cClassTrib: item.cClassTrib,
       gIBSCBS, gIBSCBSMono: monofasia, gTransfCred: null, gAjusteCompet: null,
@@ -1135,20 +1141,22 @@ export class CalculoTributosService {
 
   #compraGovEfetiva(cg, tpEnteGov, pTransferencia, data, vBC) {
     if (tpEnteGov === null) return null;
-    if (data < '2027-01-01') return cg;
+    // TributacaoCompraGovernamentalDomain.getValoresEfetivos (Java 1.8.0): redistribuição só a partir de 2027-03-01.
+    if (data < '2027-03-01') return cg;
     const soma = cg.pAliqCBS.add(cg.pAliqIBSUF).add(cg.pAliqIBSMun);
     const comAliquotas = (c, uf, mun) => ({
       pAliqCBS: c, vTribCBS: arredondarValorFiscal(vBC.multiply(percentualParaFracao(c))),
       pAliqIBSUF: uf, vTribIBSUF: arredondarValorFiscal(vBC.multiply(percentualParaFracao(uf))),
       pAliqIBSMun: mun, vTribIBSMun: arredondarValorFiscal(vBC.multiply(percentualParaFracao(mun))),
     });
-    if (tpEnteGov === 1) return comAliquotas(soma, Dec.ZERO, Dec.ZERO);
+    // TipoEnteGovernamental.tipoEnteEquivalente: DF (3) equivale a Estado; consórcio (5) e Comitê Gestor (6), a Município.
+    const equivalente = ENTE_EQUIVALENTE[tpEnteGov];
+    if (equivalente === 1) return comAliquotas(soma, Dec.ZERO, Dec.ZERO);
     const pAliqCBSFinal = arredondarAliquotaPublicada(
       cg.pAliqCBS.subtract(cg.pAliqCBS.multiply(percentualParaFracao(pTransferencia))));
     const pAliqRecebedor = soma.subtract(pAliqCBSFinal);
-    if (tpEnteGov === 2 || tpEnteGov === 3) return comAliquotas(pAliqCBSFinal, pAliqRecebedor, Dec.ZERO);
-    if (tpEnteGov === 4) return comAliquotas(pAliqCBSFinal, Dec.ZERO, pAliqRecebedor);
-    return comAliquotas(pAliqCBSFinal, Dec.ZERO, Dec.ZERO);
+    if (equivalente === 2) return comAliquotas(pAliqCBSFinal, pAliqRecebedor, Dec.ZERO);
+    return comAliquotas(pAliqCBSFinal, Dec.ZERO, pAliqRecebedor);
   }
 
   #trataImpactoCompraGov(tributo, aliquotaEfetiva, valor, vBC) {

@@ -36,13 +36,13 @@ test('RTC-025 situações CBS/IBS aninhadas: com/sem DF-e, normalização, cache
 });
 
 test('RTC-025 situações IS aninhadas e lista plana de CST do IS', async () => {
-  const is = await corpo('situacoes-tributarias/is?data=2027-01-01');
+  const is = await corpo('situacoes-tributarias/is?data=2027-03-01');
   assert.ok(is.length > 0 && is[0].id && is[0].classificacoesTributarias.length > 0);
-  assert.deepEqual(await corpo('situacoes-tributarias/is?siglaDfe=NFCe&data=2027-01-01'), is);
-  assert.deepEqual(await corpo('situacoes-tributarias/is?siglaDfe=NFSe&data=2027-01-01'), []);
-  assert.equal((await corpo('situacoes-tributarias/is?siglaDfe=XXXX&data=2027-01-01', 422)).error.code, 'SIGLA_DFE_NAO_ENCONTRADA');
+  assert.deepEqual(await corpo('situacoes-tributarias/is?siglaDfe=NFCe&data=2027-03-01'), is);
+  assert.deepEqual(await corpo('situacoes-tributarias/is?siglaDfe=NFSe&data=2027-03-01'), []);
+  assert.equal((await corpo('situacoes-tributarias/is?siglaDfe=XXXX&data=2027-03-01', 422)).error.code, 'SIGLA_DFE_NAO_ENCONTRADA');
   assert.deepEqual(await corpo('situacoes-tributarias/is?data=2026-12-31'), []);
-  const planas = await corpo('situacoes-tributarias/imposto-seletivo?data=2027-01-01');
+  const planas = await corpo('situacoes-tributarias/imposto-seletivo?data=2027-03-01');
   assert.deepEqual(planas.map(s => s.codigo), is.map(s => s.codigo));
   assert.deepEqual(Object.keys(planas[0]), ['id', 'codigo', 'descricao']);
   assert.deepEqual(await corpo('situacoes-tributarias/imposto-seletivo?data=2026-06-01'), []);
@@ -68,7 +68,7 @@ test('RTC-025 classificação CBS/IBS por código: todas as propriedades e tpRBS
 });
 
 test('RTC-025 classificações IS: lista com warning a partir de 2027 e consulta por código', async () => {
-  const lista = await get('classificacoes-tributarias/imposto-seletivo?data=2027-01-01');
+  const lista = await get('classificacoes-tributarias/imposto-seletivo?data=2027-03-01');
   assert.equal(lista.headers.get('x-warning-dados-simulados'), '1');
   const itens = await lista.json();
   assert.ok(itens.length > 0 && itens.every(c => c.dataAtualizacao === undefined && c.indicaApropriacaoCreditoAdquirenteCbs === false));
@@ -76,11 +76,11 @@ test('RTC-025 classificações IS: lista com warning a partir de 2027 e consulta
   const antes = await get('classificacoes-tributarias/imposto-seletivo?data=2026-06-01');
   assert.equal(antes.headers.get('x-warning-dados-simulados'), null);
   assert.deepEqual(await antes.json(), []);
-  const c = await corpo('classificacoes-tributarias/is/class-trib/000001?data=2027-01-01');
+  const c = await corpo('classificacoes-tributarias/is/class-trib/000001?data=2027-03-01');
   assert.equal(c.codigo, '000001');
   assert.equal(c.descricaoTratamentoTributario, 'Tributação pelo Imposto Seletivo - Com Cálculo');
   assert.equal(c.tipoReceitaBrutaSimplesNacional, undefined);
-  for (const [codigo, data] of [['999999', '2027-01-01'], ['000001', '1980-01-01']]) {
+  for (const [codigo, data] of [['999999', '2027-03-01'], ['000001', '1980-01-01']]) {
     assert.equal((await corpo(`classificacoes-tributarias/is/class-trib/${codigo}?data=${data}`, 404)).error.message, `Classificação tributária não encontrada para código ${codigo} e data ${data} (IS)`);
   }
 });
@@ -88,7 +88,9 @@ test('RTC-025 classificações IS: lista com warning a partir de 2027 e consulta
 test('RTC-025 classificações por CST e endpoint legado por ID de situação', async () => {
   const cbs = await corpo('classificacoes-tributarias/cbs-ibs/000?data=2026-01-01');
   assert.ok(cbs.length > 0 && cbs.every(c => c.dataAtualizacao));
-  assert.ok((await corpo('classificacoes-tributarias/imposto-seletivo/000?data=2027-01-01')).length > 0);
+  assert.ok((await corpo('classificacoes-tributarias/imposto-seletivo/000?data=2027-03-01')).length > 0);
+  // Java 1.8.0: vigência do IS a partir de 2027-03-01.
+  assert.deepEqual(await corpo('classificacoes-tributarias/imposto-seletivo/000?data=2027-02-28'), []);
   assert.deepEqual(await corpo('classificacoes-tributarias/imposto-seletivo/000?data=2026-01-01'), []);
   assert.deepEqual(await corpo('classificacoes-tributarias/cbs-ibs/010?data=2025-01-01'), []);
   assert.deepEqual(await corpo('classificacoes-tributarias/cbs-ibs/abc?data=2026-01-01'), []);
