@@ -20,6 +20,31 @@ e um **port** do projeto original em Java:
 
 Desde o pacote 12, a validação estrutural equivalente ao Bean Validation acumula todas as violações por item com códigos VAL (`domain/validacao-estrutural.js`); erros globais de validação ou de negócio interrompem com 422 e corpo `{ errors: [...] }` no leiaute ErroDetalhe (`type` apontando o catálogo, `title`, `code`, `pointer`, `detail`); erros por item também carregam `type`. O pacote 13 mapeia REG-001 a REG-006 com títulos de ProblemType Java no modo observabilidade, sem mudar os erros HTTP convencionais. O pacote 14 estende o mapeamento aos demais erros de negócio já alcançados (REG-008 a REG-013, REG-015/016, REG-018 a REG-021, REG-025 a REG-030, REG-032 a REG-038 e CAL-001/CAL-003/CAL-010) e adota o `campoDefault` do Java no pointer (ex.: `#/itens/1/baseCalculo`). O fluxo de negócio retorna o primeiro erro por item, como o Java. Demais serializadores XML e validação XSD permanecem pendentes; o pacote 18 disponibiliza BPe normal. Valide com `npm test`; cenários RTC-035 em `test/calculo-tributos.test.js`.
 
+## Pacote 21 — paridade com o Java 1.8.0 e vetores de regressão (0.19.0)
+
+Sincroniza o motor com a release 1.8.0 do projeto Java (2026-12-31) e passa a
+usar os gabaritos completos do Java como teste diferencial (`test/calculo-paridade-java.test.js`):
+
+- **Catálogos regenerados** do Flyway V0078: referência 2027 (CBS 10,4%, IBS UF e
+  municipal 0,05%), redutor de compras governamentais 39,70% em 2027 e vigência
+  do Imposto Seletivo a partir de 2027-03-01.
+- **Alíquotas nominais:** proibidas até 2027 (REG-036) e exigidas a partir de
+  2028 (REG-037), como `ANO_LIMITE_SUPERIOR_ALIQUOTAS_NOMINAIS`; em 2027 valem as
+  referências do catálogo.
+- **REG-014 desativado:** grupo `impostoSeletivo` sem incidência na NCM/NBS é
+  validado (CST/cClassTrib) e ignorado no cálculo, como no Java.
+- **IBSCBS sempre presente:** CST sem grupo (ex.: 400/410) emite `IBSCBS` só com
+  CST e cClassTrib (`CalculoTributoService.getIBSCBS`).
+- **Compras governamentais:** consórcio (5) e Comitê Gestor (6) equivalem a
+  Município, DF (3) a Estado (`tipoEnteEquivalente`); redistribuição dos valores
+  efetivos a partir de 2027-03-01; `tpOperGov` fora de 1–5 é rejeitado (400).
+
+Evidência RTC-055: os seis entes de compras governamentais (regime geral e
+observabilidade) e o lote de regressão de 262 itens de 2028 coincidem com os
+gabaritos do Java, inclusive totais, ignorando só `memoriaCalculo` e
+`calculoSimulado`, como o próprio teste Java. Vetores `@Disabled` no Java
+(`Teste_totais_1`, `Teste_510002_1`, `Teste_620001_1`) não são usados.
+
 ## Pacote 20 — validação XML contra XSD (0.18.0)
 
 `POST /calculadora/xml/validate?tipo={nfe|nfce|nfse|cte|cte-simplificado|bpe|bpe-tm|nf3e}&subtipo={grupo|nota}`
@@ -542,6 +567,7 @@ Siga os documentos do monorepo:
 |---|---|---|
 | 2026-12-24 | 0.13.0 | Observabilidade: estadoItem por categoria (CAL→FALHA_TECNICA, CAL-007→NAO_IMPLEMENTADO), REG-014/022 e fallbacks REG-023/024; RTC-043 validado |
 | 2026-12-26 | 0.14.0 | Observabilidade: erros globais (VAL e negócio) em 422 com `errors[]` no leiaute ErroDetalhe e `type` apontando o catálogo; erros por item ganham `type`; RTC-045/046 validados |
+| 2026-12-31 | 0.19.0 | Paridade com o Java 1.8.0: catálogos V0078, regras de nominais/REG-014/IBSCBS/entes e gabaritos Java como testes diferenciais; RTC-055 |
 | 2026-12-31 | 0.18.0 | Validação XML contra XSD grupo/nota dos oito documentos com parser e validador em JavaScript puro; RTC-053 |
 | 2026-12-31 | 0.17.0 | Geração XML dos sete documentos com árvores JAXB geradas e paridade com os XMLs de referência do Java; RTC-051 |
 | 2026-12-30 | 0.16.0 | Fragmento XML BPe normal via POST e Factory; grupos opcionais, proteção do transporte e testes RTC-049 |

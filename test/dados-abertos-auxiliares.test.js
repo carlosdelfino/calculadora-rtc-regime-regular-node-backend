@@ -45,8 +45,12 @@ test('RTC-028 auxiliares: alíquota por união, UF e município', async () => {
   assert.equal((await uf.json()).aliquotaReferencia, 0.1);
   const municipio = await get(`${BASE}/aliquota-municipio?codigoMunicipio=3550308&data=2026-06-01`);
   assert.equal((await municipio.json()).aliquotaReferencia, 0);
-  // catálogo da homologação só cobre 2026: a partir de 2027 falha antes de sinalizar
-  assert.equal((await get(`${BASE}/aliquota-uniao?data=2027-01-01`)).status, 404);
+  // Java 1.8.0 (V0078): referência de 2027 (CBS 10,4%; IBS UF/Mun 0,05%) com aviso de simulação; 2028 ainda sem catálogo.
+  const uniao2027 = await get(`${BASE}/aliquota-uniao?data=2027-01-01`);
+  assert.equal((await uniao2027.json()).aliquotaReferencia, 10.4);
+  assert.equal(uniao2027.headers.get('x-warning-dados-simulados'), '1');
+  assert.equal((await (await get(`${BASE}/aliquota-uf?codigoUf=33&data=2027-06-01`)).json()).aliquotaReferencia, 0.05);
+  assert.equal((await get(`${BASE}/aliquota-uniao?data=2028-01-01`)).status, 404);
   assert.equal((await get(`${BASE}/aliquota-uf?data=2026-06-01`)).status, 422);
   assert.equal((await get(`${BASE}/aliquota-uf?codigoUf=abc&data=2026-06-01`)).status, 400);
   assert.equal((await get(`${BASE}/aliquota-uniao?data=2020-01-01`)).status, 404);
@@ -198,9 +202,9 @@ test('RTC-028 auxiliares: versão da aplicação e da base', async () => {
   const versao = await get(`${BASE}/versao`);
   assert.equal(versao.status, 200);
   const corpo = await versao.json();
-  assert.equal(corpo.versaoDb, 'V0074');
-  assert.equal(corpo.dataVersaoDb, '2026-11-26 00:00:00');
+  assert.equal(corpo.versaoDb, 'V0078');
+  assert.equal(corpo.dataVersaoDb, '2026-12-31 00:00:00');
   assert.equal(corpo.ambiente, 'online');
   assert.equal(typeof corpo.versaoApp, 'string');
-  assert.equal(corpo.descricaoVersaoDb.includes('vigências'), true);
+  assert.equal(corpo.descricaoVersaoDb.includes('compras governamentais'), true);
 });

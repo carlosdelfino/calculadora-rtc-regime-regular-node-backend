@@ -32,7 +32,7 @@ test('RTC-023 dados-abertos: UFs e municípios por UF com cache público', async
 });
 
 test('RTC-023 dados-abertos: consulta NCM com hierarquia, alíquota IS e warning', async () => {
-  const resposta = await get('/calculadora/dados-abertos/ncm?ncm=24021000&data=2027-01-01');
+  const resposta = await get('/calculadora/dados-abertos/ncm?ncm=24021000&data=2027-03-01');
   assert.equal(resposta.status, 200);
   const ncm = await resposta.json();
   assert.equal(ncm.tributadoPeloImpostoSeletivo, true);
@@ -43,7 +43,7 @@ test('RTC-023 dados-abertos: consulta NCM com hierarquia, alíquota IS e warning
   const antes = await (await get('/calculadora/dados-abertos/ncm?ncm=24021000&data=2026-06-01')).json();
   assert.equal(antes.tributadoPeloImpostoSeletivo, false);
   assert.equal(antes.temAliquotaAdRem, false);
-  const simulado = await get('/calculadora/dados-abertos/ncm?ncm=24021000&data=2027-01-02');
+  const simulado = await get('/calculadora/dados-abertos/ncm?ncm=24021000&data=2027-03-02');
   assert.equal(simulado.headers.get('x-warning-dados-simulados'), '1');
   const corpo = await simulado.json();
   assert.equal(corpo.nest_step !== undefined, true);

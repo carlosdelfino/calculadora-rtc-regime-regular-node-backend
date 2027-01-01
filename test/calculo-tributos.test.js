@@ -75,27 +75,29 @@ test('RTC-041 observabilidade: códigos de negócio por item e ponteiros por cam
     assert.equal(falha.erros[0].pointer, pointer);
     assert.ok(falha.erros[0].title);
   }
-  const nominaisFaltando = service.calcularRegimeGeral({ ...OBS, dhFatoGerador: '2027-06-01T00:00:00', itens: [item(), item({ numero: 2 })] }, true);
+  const nominaisFaltando = service.calcularRegimeGeral({ ...OBS, dhFatoGerador: '2028-06-01T00:00:00', itens: [item(), item({ numero: 2 })] }, true);
   assert.equal(nominaisFaltando.objetos[1].erros[0].code, 'REG-037');
-  const isObrigatorio = service.calcularRegimeGeral({ ...OBS, dhFatoGerador: '2027-06-01T00:00:00', itens: [item({ numero: 2, ncm: '24021000', aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5 } })] }, true);
+  const isObrigatorio = service.calcularRegimeGeral({ ...OBS, dhFatoGerador: '2028-06-01T00:00:00', itens: [item({ numero: 2, ncm: '24021000', aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5 } })] }, true);
   assert.equal(isObrigatorio.objetos[0].erros[0].code, 'REG-013');
-  const isNaoAdmitido = service.calcularRegimeGeral({ ...OBS, tpDoc: 57, dhFatoGerador: '2027-06-01T00:00:00', itens: [item({ numero: 2, ncm: '24021000', impostoSeletivo: { cst: '000', cClassTrib: '000001', baseCalculo: '100' }, aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5, impostoSeletivo: { adValorem: 25 } } })] }, true);
+  const isNaoAdmitido = service.calcularRegimeGeral({ ...OBS, tpDoc: 57, dhFatoGerador: '2028-06-01T00:00:00', itens: [item({ numero: 2, ncm: '24021000', impostoSeletivo: { cst: '000', cClassTrib: '000001', baseCalculo: '100' }, aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5, impostoSeletivo: { adValorem: 25 } } })] }, true);
   assert.equal(isNaoAdmitido.objetos[0].erros[0].code, 'REG-032');
   assert.equal(isNaoAdmitido.objetos[0].erros[0].pointer, '#/itens/0/impostoSeletivo');
 });
 
 test('RTC-043 observabilidade: estado por categoria e códigos restantes', () => {
   const service = new CalculoTributosService();
-  // REG-014: IS informado mas NCM sem incidência na data (CST/CLTR de IS válidos em 2027).
-  const isIndevido = service.calcularRegimeGeral({ ...OBS, dhFatoGerador: '2027-06-01T00:00:00', itens: [item({ numero: 2, impostoSeletivo: { cst: '000', cClassTrib: '000001', baseCalculo: '100' }, aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5 } })] }, true);
-  assert.equal(isIndevido.objetos[0].erros[0].code, 'REG-014');
-  assert.equal(isIndevido.objetos[0].erros[0].pointer, '#/itens/0/impostoSeletivo');
+  // Java 1.8.0: IS informado sem incidência na NCM não gera mais REG-014; o grupo é validado e ignorado.
+  const isIndevido = service.calcularRegimeGeral({ ...OBS, dhFatoGerador: '2028-06-01T00:00:00', itens: [item({ numero: 2, impostoSeletivo: { cst: '000', cClassTrib: '000001', baseCalculo: '100' }, aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5 } })] }, true);
+  assert.equal(isIndevido.objetos[0].erros, undefined);
+  assert.equal(isIndevido.objetos[0].tribCalc.IS, null);
+  const isIndevidoCstInvalido = service.calcularRegimeGeral({ ...OBS, dhFatoGerador: '2028-06-01T00:00:00', itens: [item({ numero: 2, impostoSeletivo: { cst: '999', cClassTrib: '000001', baseCalculo: '100' }, aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5 } })] }, true);
+  assert.equal(isIndevidoCstInvalido.objetos[0].erros[0].code, 'REG-004');
   // REG-022: tributação regular informada sem exigência pela classificação.
   const regularIndevido = service.calcularRegimeGeral({ ...OBS, itens: [item({ numero: 2, tributacaoRegular: { cst: '000', cClassTrib: '000001' } })] }, true);
   assert.equal(regularIndevido.objetos[0].erros[0].code, 'REG-022');
   assert.equal(regularIndevido.objetos[0].erros[0].pointer, '#/itens/0/tributacaoRegular');
   // REG-023: validação de negócio sem marcador específico (quantidade ad rem ausente).
-  const generica = service.calcularRegimeGeral({ ...OBS, dhFatoGerador: '2027-06-01T00:00:00', itens: [item({ numero: 2, ncm: '24021000',
+  const generica = service.calcularRegimeGeral({ ...OBS, dhFatoGerador: '2028-06-01T00:00:00', itens: [item({ numero: 2, ncm: '24021000',
     impostoSeletivo: { cst: '000', cClassTrib: '000001', baseCalculo: '100', unidade: 'UN' },
     aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5, impostoSeletivo: { adRem: 5 } } })] }, true);
   assert.equal(generica.objetos[0].erros[0].code, 'REG-023');
@@ -153,7 +155,7 @@ test('RTC-035 observabilidade: falha técnica é sanitizada e simulação tem es
   assert.equal(result.objetos[0].estadoItem, 'FALHA_TECNICA');
   assert.equal(result.objetos[0].erros[0].code, 'CAL-999');
   assert.ok(!JSON.stringify(result).includes('diagnóstico privado'));
-  const simulado = new CalculoTributosService().calcularRegimeGeral({ ...OBS, dhFatoGerador: '2027-06-01T00:00:00', itens: [item({ aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5 } })] }, true);
+  const simulado = new CalculoTributosService().calcularRegimeGeral({ ...OBS, dhFatoGerador: '2028-06-01T00:00:00', itens: [item({ aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5 } })] }, true);
   assert.equal(simulado.objetos[0].estadoItem, 'CALCULO_SIMULADO');
 });
 
@@ -251,9 +253,9 @@ test('RTC-032 regime-geral: tributação integral CBS+IBS em 2026', async () => 
   assert.ok(roc.nest_step.length > 0);
 });
 
-test('RTC-032 regime-geral: alíquotas nominais marcam calculoSimulado (2027)', async () => {
+test('RTC-032 regime-geral: alíquotas nominais marcam calculoSimulado (2028)', async () => {
   const resposta = await post({
-    ...BASE, dhFatoGerador: '2027-06-01T00:00:00',
+    ...BASE, dhFatoGerador: '2028-06-01T00:00:00',
     itens: [item({ aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5 } })],
   });
   assert.equal(resposta.status, 200);
@@ -267,12 +269,18 @@ test('RTC-032 regime-geral: alíquotas nominais marcam calculoSimulado (2027)', 
   assert.equal(corpo.objetos[0].calculoSimulado, true);
 });
 
-test('RTC-032 regime-geral: alíquotas nominais obrigatórias só a partir de 2027', async () => {
-  // em 2026 o trio não pode ser informado (rejeitado); omitido passa normalmente
+test('RTC-055 regime-geral: alíquotas nominais proibidas até 2027 e obrigatórias a partir de 2028 (Java 1.8.0)', async () => {
+  // em 2026 e 2027 o trio não pode ser informado (rejeitado); omitido usa as alíquotas de referência do catálogo
   const informado = await post({ ...BASE, itens: [item({ aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5 } })] });
   assert.equal(informado.status, 422);
-  // em 2027 a omissão é rejeitada para CST do grupo IBS/CBS
-  const omitido = await post({ ...BASE, dhFatoGerador: '2027-06-01T00:00:00', itens: [item()] });
+  const informado2027 = await post({ ...BASE, dhFatoGerador: '2027-06-01T00:00:00', itens: [item({ aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5 } })] });
+  assert.equal(informado2027.status, 422);
+  const catalogo2027 = await post({ ...BASE, dhFatoGerador: '2027-06-01T00:00:00', itens: [item()] });
+  assert.equal(catalogo2027.status, 200);
+  const g2027 = (await catalogo2027.json()).objetos[0].tribCalc.IBSCBS.gIBSCBS;
+  assert.deepEqual([g2027.gCBS.pCBS, g2027.gIBSUF.pIBSUF, g2027.gIBSMun.pIBSMun], [10.4, 0.05, 0.05]);
+  // a partir de 2028 a omissão é rejeitada para CST do grupo IBS/CBS
+  const omitido = await post({ ...BASE, dhFatoGerador: '2028-06-01T00:00:00', itens: [item()] });
   assert.equal(omitido.status, 422);
 });
 
@@ -303,11 +311,11 @@ test('RTC-032 regime-geral: método não permitido', async () => {
   assert.equal(resposta.headers.get('allow'), 'POST');
 });
 
-test('RTC-033 Imposto Seletivo: ad valorem sobre NCM tributado em 2027', async () => {
-  // NCM 24021000 tributado pelo IS a partir de 2027 conforme catálogo da homologação.
+test('RTC-033 Imposto Seletivo: ad valorem sobre NCM tributado em 2028', async () => {
+  // NCM 24021000 tributado pelo IS a partir de 2027-03 conforme catálogo da homologação; nominais só em 2028.
   const cltrIs = { cst: '000', cClassTrib: '000001' };
   const resposta = await post({
-    ...BASE, dhFatoGerador: '2027-06-01T00:00:00',
+    ...BASE, dhFatoGerador: '2028-06-01T00:00:00',
     itens: [{
       numero: 1, ncm: '24021000', cst: '000', cClassTrib: '000001', baseCalculo: '200.00',
       impostoSeletivo: { ...cltrIs, baseCalculo: '200.00', quantidade: '10', unidade: 'UN' },
