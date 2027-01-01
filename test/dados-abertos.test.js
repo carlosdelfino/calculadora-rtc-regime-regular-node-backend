@@ -37,7 +37,8 @@ test('RTC-023 dados-abertos: consulta NCM com hierarquia, alíquota IS e warning
   const ncm = await resposta.json();
   assert.equal(ncm.tributadoPeloImpostoSeletivo, true);
   assert.equal(ncm.temAliquotaAdRem, true);
-  assert.equal(ncm.aliquotaAdRem, 21.3);
+  // afterMigrate do Java anula os valores do IS (não definidos em lei): existe registro ad rem, sem valor.
+  assert.equal(ncm.aliquotaAdRem, null);
   assert.equal(ncm.unidade, 'VN');
   assert.ok(ncm.capitulo && ncm.posicao && ncm.subitem);
   const antes = await (await get('/calculadora/dados-abertos/ncm?ncm=24021000&data=2026-06-01')).json();

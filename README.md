@@ -20,6 +20,25 @@ e um **port** do projeto original em Java:
 
 Desde o pacote 12, a validação estrutural equivalente ao Bean Validation acumula todas as violações por item com códigos VAL (`domain/validacao-estrutural.js`); erros globais de validação ou de negócio interrompem com 422 e corpo `{ errors: [...] }` no leiaute ErroDetalhe (`type` apontando o catálogo, `title`, `code`, `pointer`, `detail`); erros por item também carregam `type`. O pacote 13 mapeia REG-001 a REG-006 com títulos de ProblemType Java no modo observabilidade, sem mudar os erros HTTP convencionais. O pacote 14 estende o mapeamento aos demais erros de negócio já alcançados (REG-008 a REG-013, REG-015/016, REG-018 a REG-021, REG-025 a REG-030, REG-032 a REG-038 e CAL-001/CAL-003/CAL-010) e adota o `campoDefault` do Java no pointer (ex.: `#/itens/1/baseCalculo`). O fluxo de negócio retorna o primeiro erro por item, como o Java. Demais serializadores XML e validação XSD permanecem pendentes; o pacote 18 disponibiliza BPe normal. Valide com `npm test`; cenários RTC-035 em `test/calculo-tributos.test.js`.
 
+## Pacote 22 — validações, tipos de DF-e e IS sem valor como no Java (0.20.0)
+
+`test/calculo-validacoes-java.test.js` usa os vetores `entradas/validacoes` e
+`entradas/indicadores` do Java 1.8.0 como testes diferenciais:
+
+- **19 vetores de rejeição** com o código do `ProblemType` Java (REG-001 a REG-027,
+  CAL-007) e o mesmo status HTTP; vetores `@Disabled` no Java (5, 9, 14 e 16) ficam de fora.
+- **Tipos de DF-e:** os 11 tratados (55, 57, 62, 63, 65, 66, 67, 75, 76, 83, 91)
+  calculam; os não tratados (77, 94, 95, 96) retornam **422** REG-038 (antes 400).
+- **Falta de implementação:** classificação com ajuste não implementado retorna
+  **422** CAL-007 com `estadoItem` NAO_IMPLEMENTADO (antes 500).
+- **Alíquotas nominais por ano:** os 11 cenários do teste Java, inclusive a
+  ordem de validação do grupo IS (CST, classificação e vínculo antes da alíquota).
+- **IS sem valor no catálogo:** o gerador passa a aplicar o callback
+  `afterMigrate.sql` do Java, que anula `AARE_VALOR`/`AADV_VALOR` do IS (ainda não
+  definidos em lei). A partir de 2028, IS exige alíquota nominal (REG-035);
+  dados abertos informam incidência ad rem sem valor (`aliquotaAdRem: null`).
+- **Indicadores gRed/gDif:** os quatro cenários do Java conferem.
+
 ## Pacote 21 — paridade com o Java 1.8.0 e vetores de regressão (0.19.0)
 
 Sincroniza o motor com a release 1.8.0 do projeto Java (2026-12-31) e passa a
@@ -567,6 +586,7 @@ Siga os documentos do monorepo:
 |---|---|---|
 | 2026-12-24 | 0.13.0 | Observabilidade: estadoItem por categoria (CAL→FALHA_TECNICA, CAL-007→NAO_IMPLEMENTADO), REG-014/022 e fallbacks REG-023/024; RTC-043 validado |
 | 2026-12-26 | 0.14.0 | Observabilidade: erros globais (VAL e negócio) em 422 com `errors[]` no leiaute ErroDetalhe e `type` apontando o catálogo; erros por item ganham `type`; RTC-045/046 validados |
+| 2026-12-31 | 0.20.0 | Validações e indicadores do Java como testes diferenciais; 422 para DF-e não tratado e CAL-007; IS sem valor via afterMigrate; RTC-056 |
 | 2026-12-31 | 0.19.0 | Paridade com o Java 1.8.0: catálogos V0078, regras de nominais/REG-014/IBSCBS/entes e gabaritos Java como testes diferenciais; RTC-055 |
 | 2026-12-31 | 0.18.0 | Validação XML contra XSD grupo/nota dos oito documentos com parser e validador em JavaScript puro; RTC-053 |
 | 2026-12-31 | 0.17.0 | Geração XML dos sete documentos com árvores JAXB geradas e paridade com os XMLs de referência do Java; RTC-051 |

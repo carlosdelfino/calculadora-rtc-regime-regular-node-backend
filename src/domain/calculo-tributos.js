@@ -239,7 +239,8 @@ export class CalculoTributosService {
     if (tpDoc === null || tpDoc === undefined) return null;
     const t = this.tiposDfe.find(([, , , , tipo, , , ini, fim]) => tipo === tpDoc && vigente(ini, fim, data));
     if (!t) throw naoEncontrado('Tipo de documento fiscal não encontrado para a data.', 'REG-028', 'tpDoc');
-    if (!t[5]) throw regraCatalogada(campoInvalido('Tipo de documento fiscal não tratado pela calculadora.'), 'REG-038', 'tpDoc');
+    // TipoDfeNaoTratadoException estende ValidacaoException no Java: 422 (Teste_validacao_26).
+    if (!t[5]) throw regraCatalogada(validacao('Tipo de documento fiscal não tratado pela calculadora.', [{ field: 'tpDoc' }]), 'REG-038', 'tpDoc');
     return { id: t[0], sigla: t[1], tipo: t[4], permiteNcmZero: !!t[6] };
   }
 
@@ -828,7 +829,8 @@ export class CalculoTributosService {
       cst = item.tributacaoRegular.cst;
       cClassTrib = item.tributacaoRegular.cClassTrib;
     }
-    if (tratamento.possuiAjuste) throw regraCatalogada(interno(`Ajuste não implementado para a classificação ${cltrInfo.codigo}`), 'CAL-007', 'cClassTrib');
+    // ErroFaltaImplementacaoException estende ValidacaoException no Java: 422 com CAL-007 (Teste_validacao_22).
+    if (tratamento.possuiAjuste) throw regraCatalogada(erro(`Classificação tributária ${cltrInfo.codigo} em desenvolvimento: ajuste não implementado.`, 422, 'NOT_IMPLEMENTED'), 'CAL-007', 'cClassTrib');
     let valorPercentualReducao = null;
     if (tratamento.possuiPercentualReducao) {
       const p = this.percentuaisReducao.find(([cl, tbto, , ini, fim]) =>
