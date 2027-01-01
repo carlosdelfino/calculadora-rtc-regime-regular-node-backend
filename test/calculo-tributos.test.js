@@ -294,7 +294,7 @@ test('RTC-032 regime-geral: rejeições do pipeline Java', async () => {
     [{ ...BASE, uf: 'XX', itens: [item()] }, 404], // UF inválida
     [{ ...BASE, municipio: 3550308, itens: [item()] }, 422], // município≠UF
     [{ ...BASE, tpDoc: 5, itens: [item()] }, 404], // tpDoc inexistente
-    [{ ...BASE, tpDoc: 77, itens: [item()] }, 400], // NF-e ABI sem tratamento
+    [{ ...BASE, tpDoc: 77, itens: [item()] }, 422], // NF-e ABI sem tratamento (TipoDfeNaoTratado, Java 422)
     [{ ...BASE, itens: [item({ ncm: '00000000' })] }, 200], // NF-e anula NCM zero
     [{ ...BASE, itens: [] }, 400], // sem itens
     [{ municipio: 2611606, itens: [item()] }, 400], // sem data
@@ -319,7 +319,7 @@ test('RTC-033 Imposto Seletivo: ad valorem sobre NCM tributado em 2028', async (
     itens: [{
       numero: 1, ncm: '24021000', cst: '000', cClassTrib: '000001', baseCalculo: '200.00',
       impostoSeletivo: { ...cltrIs, baseCalculo: '200.00', quantidade: '10', unidade: 'UN' },
-      aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5, impostoSeletivo: { adValorem: 25 } },
+      aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5, impostoSeletivo: { adValorem: 25, adRem: 21.3 } },
     }],
   });
   assert.equal(resposta.status, 200, JSON.stringify(await resposta.clone().json()));
@@ -327,7 +327,7 @@ test('RTC-033 Imposto Seletivo: ad valorem sobre NCM tributado em 2028', async (
   const is = corpo.objetos[0].tribCalc.IS;
   assert.equal(is.vBCIS, 200);
   assert.equal(is.pIS, 25);
-  // ad rem do catálogo (21,3 × 10 unidades) soma ao ad valorem nominal 25%
+  // afterMigrate do Java deixa o IS sem valor no catálogo: ad rem nominal (21,3 × 10) soma ao ad valorem nominal 25%
   assert.equal(is.adRemIS, 21.3);
   assert.equal(is.vIS, 263);
   assert.equal(corpo.total.tribCalc.ISTot.vIS, 263);
@@ -335,6 +335,10 @@ test('RTC-033 Imposto Seletivo: ad valorem sobre NCM tributado em 2028', async (
   // base CBS/IBS = BC informada - IS informado + IS calculado = 200 - 0 + 263 = 463
   assert.equal(g.vBC, 463);
   assert.equal(g.gCBS.vCBS, 41.67);
+  // sem ad rem nominal, só o ad valorem nominal incide (ad rem do catálogo é nulo, como no Java)
+  const soAdValorem = await post({ ...BASE, dhFatoGerador: '2028-06-01T00:00:00', itens: [{ numero: 1, ncm: '24021000', cst: '000', cClassTrib: '000001', baseCalculo: '200.00', impostoSeletivo: { ...cltrIs, baseCalculo: '200.00', quantidade: '10', unidade: 'UN' }, aliquotasNominais: { cbs: 9, ibsEstadual: 0.5, ibsMunicipal: 0.5, impostoSeletivo: { adValorem: 25 } } }] });
+  const isSo = (await soAdValorem.json()).objetos[0].tribCalc.IS;
+  assert.deepEqual([isSo.vIS, isSo.adRemIS], [50, null]);
 });
 
 test('RTC-033 serviço: injeção de catálogo e interruptores', () => {

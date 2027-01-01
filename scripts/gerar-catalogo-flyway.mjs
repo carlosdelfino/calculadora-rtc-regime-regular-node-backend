@@ -15,7 +15,7 @@ const RAIZ_FLYWAY = resolve(process.argv[2] ?? '../calculadora-rtc-regime-regula
 const DESTINO = resolve('src/data/nfse-catalogo.js');
 
 /**
- * Reexecuta as migrações na mesma ordem do Flyway, sem os callbacks before/afterMigrate.
+ * Reexecuta as migrações na mesma ordem do Flyway e os dados do callback afterMigrate (IS sem valor).
  * As chaves estrangeiras são desligadas entre arquivos porque as migrações a religam
  * ao final; o Java valida a consistência em testes próprios, fora deste extrato.
  * @returns {DatabaseSync} Banco em memória com o estado final das migrações.
@@ -34,6 +34,11 @@ function migrar() {
       db.exec('PRAGMA foreign_keys=OFF');
     }
   }
+  // afterMigrate do Java anula AARE_VALOR/AADV_VALOR do IS (TBTO_ID=1): alíquotas ainda não definidas em lei.
+  // Só os UPDATEs de dados são reaplicados; índices e verificações do callback não afetam o extrato.
+  const apos = readFileSync(join(RAIZ_FLYWAY, 'criacao', 'afterMigrate.sql'), 'utf8');
+  db.exec('PRAGMA foreign_keys=OFF');
+  db.exec(apos.slice(0, apos.indexOf('CREATE INDEX IF NOT EXISTS idx_ajuste_vigencia')));
   return db;
 }
 
